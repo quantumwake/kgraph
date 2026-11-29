@@ -16,20 +16,11 @@ import { KGraphProvider, useCanvasInternals, useKGraphContext } from './KGraphPr
 import { useLatest } from './hooks';
 import { useSelection } from './selection';
 import {
-    type CanvasState, isPane, useConnection, useNodeGestures, usePaneGestures, useWaypointDrag,
+    type CanvasState, isEditable, isPane, useConnection, useNodeGestures, usePaneGestures, useWaypointDrag,
 } from './interactions';
 
 const NO_TYPES = {};
 const noSubscribe = () => () => {};
-
-/** Focus inside these keeps its keys: typing must never delete the selection. */
-function isEditable(el: EventTarget | null): boolean {
-    const t = el as HTMLElement | null;
-    return !!t && (
-        t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable
-        || !!t.closest('[role="dialog"], [role="combobox"], [role="listbox"], [role="menu"]')
-    );
-}
 
 interface MenuState {
     x: number;
@@ -134,14 +125,15 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
 
     // ── fit on mount: once every visible node has been measured ────────────
     const [fitted, setFitted] = useState(!fitViewOnMount);
+    const fitOptions = useLatest(typeof fitViewOnMount === 'object' ? fitViewOnMount : undefined);
     const geometryVersion = useSyncExternalStore(fitted ? noSubscribe : internals.store.subscribe, internals.store.version, internals.store.version);
     useEffect(() => {
         if (fitted || containerSize.width === 0) return;
         const visible = nodes.filter((n) => !n.hidden);
         if (visible.length === 0 || !visible.every((n) => internals.store.get(n.id))) return;
-        ctx.fitView({ padding: 0.2 });
+        ctx.fitView({ padding: 0.2, ...fitOptions.current });
         setFitted(true); // eslint-disable-line react-hooks/set-state-in-effect -- one-shot, after measurement
-    }, [fitted, containerSize.width, nodes, geometryVersion, internals.store, ctx]);
+    }, [fitted, containerSize.width, nodes, geometryVersion, internals.store, ctx, fitOptions]);
 
     // ── wheel / pinch zoom (native: React's wheel listener is passive) ─────
     useEffect(() => {

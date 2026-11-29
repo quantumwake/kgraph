@@ -1,6 +1,6 @@
 # Examples
 
-11 interactive demos covering every major feature. Each one is a standalone React component you can copy into your own project.
+12 interactive demos covering every major feature. Each one is a standalone React component you can copy into your own project.
 
 ## Running Locally
 
@@ -11,12 +11,28 @@ npm install
 npm run dev
 ```
 
-Open [localhost:5173](http://localhost:5173). A sidebar lets you switch between all 11 examples. Every example includes:
+Open [localhost:5173](http://localhost:5173). A sidebar lets you switch between all 12 examples. Every example includes:
 
 - The built-in context menu (`contextMenu={(target, defaults) => …}`), extended per example: add a node at the cursor on the pane; rename / duplicate on nodes; path type, anchors and pivots on edges
 - Connection drawing between source and target handles (or onto a node body)
 - Directed arrow markers on all edges
 - Functional state updates: `onNodesChange={(c) => setNodes((ns) => applyNodeChanges(c, ns))}`
+
+---
+
+## Diagram Studio ✦
+
+**Files:** [`diagram/DiagramStudio.tsx`](./examples/diagram/DiagramStudio.tsx), [`samples.ts`](./examples/diagram/samples.ts), [`MermaidPreview.tsx`](./examples/diagram/MermaidPreview.tsx)
+
+A Mermaid flowchart editor built on `@quantumwake/kgraph/mermaid`:
+
+- **Draw:** drag shapes from the palette (or click one). Drag from a shape's edge to connect, and double-click a shape or subgraph title to rename it.
+- **Right-click** to change a shape, a line style or an arrowhead, add a link label, or group the selected shapes into a subgraph.
+- **Type:** the Mermaid source on the right updates the diagram as you type, with parse errors shown by line and column. Any edit on the canvas re-prints the source.
+- **Check:** the preview tab renders the same text with Mermaid itself.
+- **Toolbar:** direction (TB / LR / BT / RL) and auto-layout. You can also load a sample, copy the source, or download it as `.mmd`.
+
+**Concepts:** `useMermaidDiagram`, `canvasProps`, `addNode` / `updateNode` / `updateEdge` / `groupNodes` / `relayout`, the `%% @kgraph` layout comment, `contextMenu` builders
 
 ---
 

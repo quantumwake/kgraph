@@ -47,6 +47,15 @@ function track(onMove: (e: MouseEvent) => void, onUp: (e: MouseEvent) => void) {
 
 const isModified = (e: React.MouseEvent) => e.shiftKey || e.metaKey || e.ctrlKey;
 
+/** Focus inside these keeps its keys and its pointer: typing never deletes, selecting text never drags. */
+export function isEditable(el: EventTarget | null): boolean {
+    const t = el as HTMLElement | null;
+    return !!t && (
+        t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable
+        || !!t.closest('[role="dialog"], [role="combobox"], [role="listbox"], [role="menu"]')
+    );
+}
+
 /**
  * The pane is the canvas's own empty background — not a node, not an overlay
  * a host rendered as `children`. Edges count for panning, not for clicks.
@@ -66,7 +75,7 @@ export function useNodeGestures(latestRef: Latest, internals: CanvasInternals, s
         onMouseDown: (e: React.MouseEvent, node: KGraphNode) => {
             const s = latestRef.current;
             const t = e.target as HTMLElement;
-            if (t.closest('[data-handleid]') || t.closest('[role="dialog"]')) return;
+            if (t.closest('[data-handleid]') || isEditable(t)) return;
 
             // Right button: select what is about to get a context menu.
             if (e.button === 2) {

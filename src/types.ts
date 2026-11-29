@@ -76,6 +76,8 @@ export interface KGraphNode {
     width?: number;
     height?: number;
     group?: string;
+    /** Merged into the node's wrapper (e.g. `zIndex`, `pointerEvents: 'none'`). */
+    style?: React.CSSProperties;
 }
 
 export interface KGraphEdge {
@@ -176,6 +178,8 @@ export interface LayoutOptions {
 export interface OrganizeOptions extends LayoutOptions {
     /** Frame the result afterwards (default true). */
     fitView?: boolean;
+    /** Leave these nodes out of the layout (e.g. frames whose position is derived). */
+    ignore?: (node: KGraphNode) => boolean;
 }
 
 // ============================================================================
@@ -282,8 +286,8 @@ export interface KGraphCanvasProps {
      * or replace them per target (default off).
      */
     contextMenu?: boolean | ContextMenuBuilder;
-    /** Options for the built-in "organize" commands. */
-    layoutOptions?: LayoutOptions;
+    /** Options for `organize()` and the built-in "organize" commands. */
+    layoutOptions?: OrganizeOptions;
     /** Drag waypoints of a selected edge; double-click an edge to add one (default true). */
     waypointsEditable?: boolean;
     snapToGrid?: boolean;
@@ -295,7 +299,8 @@ export interface KGraphCanvasProps {
     elementsSelectable?: boolean;
     /** Delete/Backspace removes the selection, Mod+A selects all, Escape clears (default true). */
     keyboardShortcuts?: boolean;
-    fitView?: boolean;
+    /** Frame the graph once its nodes are measured; pass options to tune it. */
+    fitView?: boolean | FitViewOptions;
     showMiniMap?: boolean;
     /**
      * Colours for the minimap, for a host whose theme is not the library's

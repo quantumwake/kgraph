@@ -106,8 +106,12 @@ const NodeWrapper = memo(function NodeWrapper({ node, component: Component, drag
                 position: 'absolute',
                 left: node.position.x,
                 top: node.position.y,
+                // Size to the content, never to the space left in the layer:
+                // a node far to the right must not wrap to its min-content.
+                width: 'max-content',
                 cursor: draggable ? 'grab' : 'default',
                 userSelect: 'none',
+                ...node.style,
             }}
             onMouseDown={(e) => events.onMouseDown(e, node)}
             onClick={(e) => events.onClick(e, node)}

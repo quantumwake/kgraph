@@ -67,6 +67,7 @@ That gives you pan, zoom, drag (of the whole selection), snap-to-grid, selection
 - **Editable pivots** — drag them, double-click an edge to add one, double-click a pivot to remove it
 - **Auto-layout** — layered DAG layout (`organize()` / `layoutGraph`) that also routes long edges between nodes
 - **Context menu** — built-in, themed, keyboard-navigable; extend or replace it per target
+- **Mermaid flowcharts** — opt-in `@quantumwake/kgraph/mermaid`: edit a flowchart as text or on the canvas, each updating the other
 - **ReactFlow-compatible API** — `applyNodeChanges`, `applyEdgeChanges`, `getBezierPath`, `getSmoothStepPath`, …
 - **Custom nodes & edges**, **theming**, **minimap**, **dot grid**, **drag & drop**, **multi-select**, **snap-to-grid**
 - **Fully typed** — TypeScript declarations for ESM and CJS
@@ -173,6 +174,48 @@ Items are `{ label, onSelect, icon?, shortcut?, checked?, disabled?, danger? }`,
 
 Host handlers run first. `onNodeContextMenu` / `onEdgeContextMenu` / `onPaneContextMenu` fire on every right-click; call `event.preventDefault()` in one to show your own menu instead. The `ContextMenu` component is exported if you want the same look elsewhere.
 
+## Mermaid flowcharts
+
+The opt-in `@quantumwake/kgraph/mermaid` addon turns the canvas into a Mermaid flowchart editor. Type the source or edit the drawing; each updates the other.
+
+```tsx
+import { KGraphCanvas } from '@quantumwake/kgraph';
+import { useMermaidDiagram } from '@quantumwake/kgraph/mermaid';
+
+function Editor({ source }: { source: string }) {
+  const diagram = useMermaidDiagram(source);
+  return (
+    <>
+      <textarea value={diagram.text} onChange={(e) => diagram.setText(e.target.value)} />
+      {diagram.error && <p>{diagram.error.message}</p>}   {/* "… (line 3, column 7)" */}
+      <KGraphCanvas {...diagram.canvasProps} contextMenu fitView />
+    </>
+  );
+}
+```
+
+**What it understands** — the whole flowchart grammar:
+
+- `flowchart`/`graph`, with the directions `TB`, `TD`, `BT`, `LR` and `RL`
+- every shape: `[ ]` `( )` `([ ])` `[[ ]]` `[( )]` `(( ))` `((( )))` `{ }` `{{ }}` `[/ /]` `[\ \]` `[/ \]` `[\ /]` `> ]`, and the v11 form `A@{ shape: … }`
+- quoted and markdown labels, and `:::class`
+- chains (`A --> B --> C`) and `&` groups
+- solid, dotted, thick and invisible links, with arrow, circle or cross ends on either side, and extra length (`--->`)
+- link labels in both forms: `-- text -->` and `-->|text|`
+- edge ids (`e1@-->`) and `;` separators
+- nested subgraphs with titles and their own `direction`
+
+`classDef`, `class`, `style` and `:::name` are **rendered** (fill, stroke, colour, width and dash). Like `click`, `linkStyle`, `accTitle`/`accDescr`, comments, front-matter and `%%{init}%%`, they are also **kept verbatim**.
+
+**How the round trip works:**
+
+- **Text → canvas.** The source is re-parsed as you type. Nodes keep their positions by id, and new nodes are placed next to a neighbour. A parse error reports its line and column, and the diagram keeps its last good state.
+- **Canvas → text.** Dragging, connecting, renaming (double-click a node), changing shapes and line styles, grouping and deleting all re-print the source in one canonical form. Statements the addon doesn't model survive; your own formatting and the position of comments do not.
+- **Layout survives in the text.** Positions, edge path types, anchors and pivots are stored in a trailing `%% @kgraph {…}` comment. Mermaid ignores it, so the file stays valid Mermaid and reopens exactly as you left it.
+- **Layout without the comment.** A plain `.mmd` file with no comment is laid out Mermaid-style: each subgraph becomes a block in its own direction, long links route through the gaps, and curves detour around nodes they would cross.
+
+The pieces are exported on their own too. `parseFlowchart` / `tryParseFlowchart` and `serializeFlowchart` convert between text and the `FlowGraph` model. `MermaidNode`, `MermaidSubgraph` and `MermaidEdge` render it, and `nodeStyles`, `ensurePositions` and `subgraphFrames` are the helpers. Other diagram types (sequence, class, state) are not supported yet.
+
 ## Custom nodes
 
 ```tsx
@@ -278,7 +321,7 @@ The full context: everything above plus `viewport`, `containerRef`, `getHandlePo
 | `panOnDrag` / `zoomOnScroll` | `boolean` | `true` | Viewport gestures |
 | `nodesDraggable` / `nodesConnectable` / `elementsSelectable` | `boolean` | `true` | Interaction switches |
 | `keyboardShortcuts` | `boolean` | `true` | ⌫/Delete, Mod+A, Escape |
-| `fitView` | `boolean` | `false` | Frame the graph once its nodes are measured |
+| `fitView` | `boolean \| FitViewOptions` | `false` | Frame the graph once its nodes are measured |
 | `showMiniMap` / `showBackground` / `backgroundGap` | `boolean` / `boolean` / `number` | `true` / `true` / `32` | Overlays |
 | `minZoom` / `maxZoom` | `number` | `0.1` / `4` | Zoom limits |
 
@@ -318,7 +361,7 @@ Keys go to the canvas that was last clicked, so two canvases on one page don't i
 
 ## Examples
 
-11 runnable demos in a Vite app:
+12 runnable demos in a Vite app:
 
 ```bash
 npm run build && cd examples && npm install && npm run dev
@@ -329,6 +372,7 @@ npm run build && cd examples && npm install && npm run dev
 | **Basic Graph** | Simplest usage — 3 nodes, 2 edges |
 | **Custom Nodes** | Input / Processor / Output types with multiple handles |
 | **Custom Edges** | Labeled, animated and success edges via `getEdgePath` |
+| **Diagram Studio** | A Mermaid flowchart editor: shape palette, two-way text sync, a live Mermaid preview, samples |
 | **Anchors & Paths** | fixed / auto / floating anchors, the four path types, editable pivots |
 | **Auto Layout** | `organize()` in every direction on a messy DAG |
 | **Drag & Drop** | Palette panel, drop to create nodes |
@@ -361,7 +405,7 @@ npm run dev        # rebuild on change
 npm run test:watch
 ```
 
-Source layout: `src/core` (canvas, provider, gestures), `src/nodes`, `src/edges`, `src/geometry` (anchors, paths, routing — pure), `src/layout` (layered, bands, persisted positions — pure), `src/ui` (menu, minimap, grid), `src/ism` (opt-in studio addon). Tests live in `test/`.
+Source layout: `src/core` (canvas, provider, gestures), `src/nodes`, `src/edges`, `src/geometry` (anchors, paths, routing — pure), `src/layout` (layered, bands, persisted positions — pure), `src/ui` (menu, minimap, grid), `src/mermaid` (opt-in Mermaid addon), `src/ism` (opt-in studio addon). Tests live in `test/`.
 
 ## License
 

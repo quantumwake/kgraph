@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import type {
     EdgeChange, FitViewOptions, HandleInfo, KGraphContextValue, KGraphEdge, KGraphNode,
-    KGraphTheme, KGraphViewport, LayoutOptions, NodeChange, OrganizeOptions, Rect, XY,
+    KGraphTheme, KGraphViewport, NodeChange, OrganizeOptions, Rect, XY,
 } from '../types';
 import { nodeBox } from '../geometry/node';
 import { layoutGraph } from '../layout/layered';
@@ -53,7 +53,7 @@ interface KGraphProviderProps {
     minZoom?: number;
     maxZoom?: number;
     theme?: Partial<KGraphTheme>;
-    layoutOptions?: LayoutOptions;
+    layoutOptions?: OrganizeOptions;
 }
 
 const ZOOM_STEP = 1.2;
@@ -164,9 +164,9 @@ export const KGraphProvider: React.FC<KGraphProviderProps> = ({
 
     // ── layout ──────────────────────────────────────────────────────────────
     const organize = useCallback((options?: OrganizeOptions) => {
-        const visible = nodes.filter((n) => !n.hidden);
-        if (visible.length === 0) return;
         const opts = { ...layoutOptions, ...options };
+        const visible = nodes.filter((n) => !n.hidden && !opts.ignore?.(n));
+        if (visible.length === 0) return;
         const sized = visible.map((n) => {
             const r = rectOf(n);
             return { id: n.id, width: r.width, height: r.height };

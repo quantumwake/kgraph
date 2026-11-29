@@ -10,8 +10,10 @@ import LargeGraph from '../LargeGraph';
 import MiniMapOptions from '../MiniMapOptions';
 import AnchorsAndPaths from '../AnchorsAndPaths';
 import AutoLayout from '../AutoLayout';
+import DiagramStudio from '../diagram/DiagramStudio';
 
 const examples = [
+    { id: 'diagram-studio', label: 'Diagram Studio ✦', component: DiagramStudio },
     { id: 'basic', label: 'Basic Graph', component: BasicGraph },
     { id: 'custom-nodes', label: 'Custom Nodes', component: CustomNodes },
     { id: 'custom-edges', label: 'Custom Edges', component: CustomEdges },

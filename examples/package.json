@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@quantumwake/kgraph": "file:..",
+    "mermaid": "^12.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
