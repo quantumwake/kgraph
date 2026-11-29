@@ -1,4 +1,4 @@
-import { KGraphNode, KGraphEdge, NodeChange, EdgeChange } from './types';
+import type { KGraphNode, KGraphEdge, NodeChange, EdgeChange } from '../types';
 
 /**
  * Apply an array of node changes immutably.
@@ -77,6 +77,14 @@ export function applyEdgeChanges(changes: EdgeChange[], edges: KGraphEdge[]): KG
 
             case 'add':
                 result = [...result, change.item];
+                break;
+
+            case 'update':
+                result = result.map(e =>
+                    e.id === change.id
+                        ? { ...e, ...change.patch }
+                        : e
+                );
                 break;
         }
     }

@@ -1,21 +1,22 @@
 # Examples
 
-9 interactive demos covering every major feature. Each one is a standalone React component you can copy into your own project.
+11 interactive demos covering every major feature. Each one is a standalone React component you can copy into your own project.
 
 ## Running Locally
 
 ```bash
+npm run build        # the examples use the local build (file:..)
 cd examples
 npm install
 npm run dev
 ```
 
-Open [localhost:5173](http://localhost:5173). A sidebar lets you switch between all 9 examples. Every example includes:
+Open [localhost:5173](http://localhost:5173). A sidebar lets you switch between all 11 examples. Every example includes:
 
-- Drag & drop palette for adding new nodes
-- Right-click context menus (edit, duplicate, delete on nodes; add on canvas)
-- Connection drawing between source and target handles
+- The built-in context menu (`contextMenu={(target, defaults) => …}`), extended per example: add a node at the cursor on the pane; rename / duplicate on nodes; path type, anchors and pivots on edges
+- Connection drawing between source and target handles (or onto a node body)
 - Directed arrow markers on all edges
+- Functional state updates: `onNodesChange={(c) => setNodes((ns) => applyNodeChanges(c, ns))}`
 
 ---
 
@@ -35,7 +36,7 @@ The simplest possible KGraph setup — 3 nodes in a vertical chain with 2 edges.
 
 Three distinct node types — Input (green), Processor (blue), Output (orange) — each with different handle configurations and data-driven content.
 
-**Concepts:** `NodeComponentProps`, `Handle` placement, handle ID convention (`*-1` top, `*-2` left, `*-3` right, `*-4` bottom), `nodeTypes` registry, multi-handle connections, colored handles via `style` prop
+**Concepts:** `NodeComponentProps`, `Handle` placement, handle ID convention (`*-1` top, `*-2` left, `*-3` right, `*-4` bottom — only a fallback before handles are measured), `nodeTypes` registry, multi-handle connections, colored handles via `style` prop
 
 ---
 
@@ -43,13 +44,33 @@ Three distinct node types — Input (green), Processor (blue), Output (orange) �
 
 **File:** [`CustomEdges.tsx`](./examples/CustomEdges.tsx)
 
-Three custom edge styles: labeled (HTML overlay via `EdgeLabel`), animated (SVG `<animate>` dash), and success (solid green).
+Three custom edge styles: labeled (HTML overlay via `EdgeLabel`), animated (SVG `<animate>` dash), and success (solid green). Each draws with `getEdgePath(props)`, so it honours the edge's `path` type (one edge is `smoothstep`) and waypoints.
 
-**Concepts:** `EdgeComponentProps`, `getBezierPath()`, `EdgeLabel` with zoom-invariant sizing, `useKGraph()` inside edge components, `edgeTypes` registry, `markerEnd` for arrows
+**Concepts:** `EdgeComponentProps`, `getEdgePath()`, `EdgeLabel` with zoom-invariant sizing, `useKGraph()` inside edge components, `edgeTypes` registry, `markerEnd` for arrows
 
 ---
 
-## 4. Drag & Drop
+## 4. Anchors & Paths
+
+**File:** [`AnchorsAndPaths.tsx`](./examples/AnchorsAndPaths.tsx)
+
+Rectangular nodes with 8 handles and round nodes with none. A toolbar switches `defaultEdgeOptions.anchor` (fixed / auto / floating) and `defaultEdgeOptions.path` (bezier / straight / step / smoothstep). One edge carries its own `anchor: 'floating'`, `path: 'straight'` and two `waypoints`; another is pinned to fixed handles. Select an edge to drag its pivots, double-click an edge to add one, double-click a pivot to remove it, right-click an edge to change its own path and anchors.
+
+**Concepts:** `AnchorMode`, `EdgePathType`, `defaultEdgeOptions`, `waypoints`, `EdgeChange` `update`, built-in edge menu
+
+---
+
+## 5. Auto Layout
+
+**File:** [`AutoLayout.tsx`](./examples/AutoLayout.tsx)
+
+A scattered 14-node DAG with long-span edges and a cycle. Toolbar buttons call `useKGraph().organize({ direction })` for top→bottom, left→right, bottom→top and right→left; long edges get waypoints through the layer gaps. Edges use `anchor: 'auto'` so they attach along the flow.
+
+**Concepts:** `organize()`, `layoutOptions`, `LayoutDirection`, `defaultEdgeOptions={{ anchor: 'auto' }}`
+
+---
+
+## 6. Drag & Drop
 
 **File:** [`DragAndDrop.tsx`](./examples/DragAndDrop.tsx)
 
@@ -59,7 +80,7 @@ A floating palette panel with four node types. Drag items onto the canvas to cre
 
 ---
 
-## 5. Viewport Controls
+## 7. Viewport Controls
 
 **File:** [`ViewportControls.tsx`](./examples/ViewportControls.tsx)
 
@@ -69,7 +90,7 @@ A toolbar for programmatic viewport manipulation — zoom in/out, fit view, rese
 
 ---
 
-## 6. Interactive Callbacks
+## 8. Interactive Callbacks
 
 **File:** [`InteractiveCallbacks.tsx`](./examples/InteractiveCallbacks.tsx)
 
@@ -79,7 +100,7 @@ Real-time event log panel showing every interaction callback as it fires. Color-
 
 ---
 
-## 7. Canvas Options
+## 9. Canvas Options
 
 **File:** [`CanvasOptions.tsx`](./examples/CanvasOptions.tsx)
 
@@ -89,7 +110,7 @@ A checkbox panel to toggle every canvas configuration prop at runtime. Great for
 
 ---
 
-## 8. Large Graph
+## 10. Large Graph
 
 **File:** [`LargeGraph.tsx`](./examples/LargeGraph.tsx)
 
@@ -99,7 +120,7 @@ Procedurally generated 10x8 grid (80 nodes, 100+ edges) for performance testing.
 
 ---
 
-## 9. MiniMap & Background
+## 11. MiniMap & Background
 
 **File:** [`MiniMapOptions.tsx`](./examples/MiniMapOptions.tsx)
 
@@ -114,7 +135,7 @@ A data pipeline with sources, transforms, and sinks — each category colored di
 Each example file is self-contained. To use one:
 
 1. Install the package: `npm install @quantumwake/kgraph`
-2. Copy the `.tsx` file into your project (and `src/ContextMenu.tsx` + `src/NodePalette.tsx` if you want those)
+2. Copy the `.tsx` file into your project (and `src/NodePalette.tsx` / `src/menu.ts` if it uses them)
 3. Import and render:
 
 ```tsx

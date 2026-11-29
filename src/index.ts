@@ -1,39 +1,59 @@
-// Core
-export { default as KGraphCanvas } from './KGraphCanvas';
-export { KGraphProvider, useKGraphContext } from './KGraphProvider';
-export { default as useKGraph } from './useKGraph';
+// ── Canvas ──────────────────────────────────────────────────────────────────
+export { default as KGraphCanvas } from './core/KGraphCanvas';
+export { KGraphProvider, useKGraphContext } from './core/KGraphProvider';
+export { default as useKGraph } from './core/useKGraph';
+export { applyNodeChanges, applyEdgeChanges } from './core/applyChanges';
+export { defaultTheme, useKGraphTheme } from './theme';
 
-// Components
-export { default as Handle } from './Handle';
-export { default as EdgeLabel } from './EdgeLabel';
-export { default as LabeledEdge } from './LabeledEdge';
-export type { LabeledEdgeData, LabelMode } from './LabeledEdge';
-export { default as CollapsibleGroupNode } from './GroupNode';
-export type { GroupNodeData } from './GroupNode';
-export { default as NodeRenderer } from './NodeRenderer';
-export { default as EdgeRenderer } from './EdgeRenderer';
-export { default as ConnectionLine } from './ConnectionLine';
-export { default as DotGrid } from './DotGrid';
-export { default as MiniMap } from './MiniMap';
+// ── Nodes ───────────────────────────────────────────────────────────────────
+export { default as Handle } from './nodes/Handle';
+export { useNodeId } from './nodes/NodeContext';
+export { default as CollapsibleGroupNode } from './nodes/GroupNode';
+export type { GroupNodeData } from './nodes/GroupNode';
 
-// Utilities
-export { getBezierPath } from './bezier';
-export { applyNodeChanges, applyEdgeChanges } from './applyChanges';
-export { routeEdge, nodeRects } from './routing';
-export type { Rect, Route, RouteOptions } from './routing';
-export { layoutBands } from './layout';
-export type { BandItem, BandSpec, BandLayout, BandLayoutOptions, PlacedBand } from './layout';
-export { usePersistedPositions, applyPositions, loadPositions, savePositions } from './positions';
-export type { Positions, ParentOf, PersistedPositions } from './positions';
+// ── Edges ───────────────────────────────────────────────────────────────────
+export { default as EdgeLabel } from './edges/EdgeLabel';
+export { default as LabeledEdge } from './edges/LabeledEdge';
+export type { LabeledEdgeData, LabelMode } from './edges/LabeledEdge';
 
-// Types
+// ── Geometry ────────────────────────────────────────────────────────────────
+export {
+    getEdgePath, getBezierPath, getStraightPath, getStepPath, getSmoothStepPath,
+    getPolylinePath, getSplinePath,
+} from './geometry/paths';
+export type { PathResult, EdgePathParams } from './geometry/paths';
+export { resolveEdgeEnds, floatingAnchor } from './geometry/anchors';
+export type { EdgeEnds } from './geometry/anchors';
+export { insertWaypoint, removeWaypoint, moveWaypoint } from './geometry/waypoints';
+export { routeEdge } from './geometry/routing';
+export type { Route, RouteOptions } from './geometry/routing';
+export { nodeRects } from './geometry/node';
+
+// ── Layout ──────────────────────────────────────────────────────────────────
+export { layoutGraph } from './layout/layered';
+export type { GraphLayout, LayoutNode, LayoutEdge } from './layout/layered';
+export { layoutBands } from './layout/bands';
+export type { BandItem, BandSpec, BandLayout, BandLayoutOptions, PlacedBand } from './layout/bands';
+export { usePersistedPositions, applyPositions, loadPositions, savePositions } from './layout/positions';
+export type { Positions, ParentOf, PersistedPositions } from './layout/positions';
+
+// ── UI ──────────────────────────────────────────────────────────────────────
+export { default as ContextMenu } from './ui/ContextMenu';
+export type { ContextMenuProps } from './ui/ContextMenu';
+
+// ── Types ───────────────────────────────────────────────────────────────────
 export type {
+    XY,
+    Rect,
     KGraphNode,
     KGraphEdge,
     KGraphConnection,
     KGraphViewport,
     KGraphCanvasProps,
     KGraphContextValue,
+    KGraphTheme,
+    MiniMapTheme,
+    DefaultEdgeOptions,
     FitViewOptions,
     NodeChange,
     EdgeChange,
@@ -43,4 +63,13 @@ export type {
     HandlePosition,
     HandleType,
     HandleInfo,
+    AnchorMode,
+    EdgeAnchor,
+    EdgePathType,
+    LayoutDirection,
+    LayoutOptions,
+    OrganizeOptions,
+    ContextMenuItem,
+    ContextMenuTarget,
+    ContextMenuBuilder,
 } from './types';

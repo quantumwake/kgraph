@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import type { EdgeComponentProps } from './types';
-import { getBezierPath } from './bezier';
-import { routeEdge, Rect } from './routing';
+import type { EdgeComponentProps, Rect } from '../types';
+import { getEdgePath } from '../geometry/paths';
+import { routeEdge } from '../geometry/routing';
+import { useKGraphTheme } from '../theme';
 
 /**
- * LabeledEdge — a styled, optionally labelled bezier edge driven by `edge.data`,
+ * LabeledEdge — a styled, optionally labelled edge driven by `edge.data`,
  * so a host can express a whole relation vocabulary (colour · width · dash ·
  * label) as data instead of one edge component per relation.
  *
@@ -12,14 +13,16 @@ import { routeEdge, Rect } from './routing';
  * the pill is drawn — always, only while hovered or selected, only while
  * selected, or never. `dim` fades an edge that is outside the current focus.
  *
- * With `route: 'auto'` and `obstacles` (the rects of the other nodes) the
- * edge goes AROUND nodes instead of through them (see routing.ts); when no
- * clear path exists it dims itself and shows its label only on hover.
+ * The path follows the edge's `path` type and `waypoints`. With
+ * `route: 'auto'` and `obstacles` (the rects of the other nodes) and no
+ * waypoints, the edge goes AROUND nodes instead of through them (see
+ * routing.ts); when no clear path exists it dims itself and shows its label
+ * only on hover.
  */
 export type LabelMode = 'always' | 'hover' | 'selected' | 'never';
 
 export interface LabeledEdgeData {
-    /** Stroke colour (default kgraph violet). */
+    /** Stroke colour (default: the theme accent). */
     stroke?: string;
     /** Stroke colour while selected (default near-white). */
     selectedStroke?: string;
@@ -35,7 +38,7 @@ export interface LabeledEdgeData {
     /** Extra class on the visible path (e.g. a flow animation). */
     className?: string;
     onClick?: (e: React.MouseEvent) => void;
-    /** 'auto' routes around `obstacles`; default 'bezier'. */
+    /** 'auto' routes around `obstacles` (ignored when the edge has waypoints). */
     route?: 'bezier' | 'auto';
     /** Node rects the edge must not cross (its own ends excluded). */
     obstacles?: Rect[];
@@ -45,25 +48,24 @@ export interface LabeledEdgeData {
     lane?: number;
 }
 
-const DEFAULT_STROKE = '#8b5cf6';
 const DEFAULT_SELECTED = '#f5f5f7';
-const LABEL_BG = '#161618';
 
 export const LabeledEdge: React.FC<EdgeComponentProps> = ({
-    id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, selected, data,
+    id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, selected, data, path: pathType, waypoints,
 }) => {
     const [hover, setHover] = useState(false);
+    const theme = useKGraphTheme();
     const d = (data || {}) as LabeledEdgeData;
-    const obstacles = d.route === 'auto' ? d.obstacles : undefined;
+    const obstacles = d.route === 'auto' && !waypoints?.length ? d.obstacles : undefined;
     const { path, labelX: lx, labelY: ly, clear } = useMemo(() => {
         if (!obstacles) {
-            const [p, x, y] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
+            const [p, x, y] = getEdgePath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, path: pathType, waypoints });
             return { path: p, labelX: x, labelY: y, clear: true };
         }
         return routeEdge({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, obstacles, margin: d.margin, lane: d.lane });
-    }, [sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, obstacles, d.margin, d.lane]);
+    }, [sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, pathType, waypoints, obstacles, d.margin, d.lane]);
     const isSelected = !!(selected || d.selected);
-    const stroke = isSelected ? (d.selectedStroke || DEFAULT_SELECTED) : (d.stroke || DEFAULT_STROKE);
+    const stroke = isSelected ? (d.selectedStroke || DEFAULT_SELECTED) : (d.stroke || theme.accent);
     const width = (d.width ?? 1.4) + (isSelected ? 1 : 0);
     // A blocked edge (no clear route) steps back: dimmed, label on hover.
     const mode: LabelMode = !clear && (d.labelMode || 'always') === 'always' ? 'hover' : (d.labelMode || 'always');
@@ -101,7 +103,7 @@ export const LabeledEdge: React.FC<EdgeComponentProps> = ({
             />
             {showLabel && (
                 <g transform={`translate(${lx}, ${ly})`}>
-                    <rect x={-labelW / 2} y={-8} width={labelW} height={16} rx={2} fill={LABEL_BG} stroke={stroke} strokeWidth={0.8} />
+                    <rect x={-labelW / 2} y={-8} width={labelW} height={16} rx={2} fill={theme.surface} stroke={stroke} strokeWidth={0.8} />
                     <text textAnchor="middle" dominantBaseline="middle" fontSize={9} fontFamily="ui-monospace, monospace" fill={stroke}>{d.label}</text>
                 </g>
             )}

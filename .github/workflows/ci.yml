@@ -11,26 +11,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint-and-build:
-    name: Lint & Build Library
+  check:
+    name: Typecheck, Lint, Test & Build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - run: npm ci
+      - run: npm run typecheck
       - run: npm run lint
+      - run: npm test
       - run: npm run build
 
       - name: Verify package contents
-        run: npm pack --dry-run 2>&1
+        run: npm pack --dry-run
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
@@ -39,26 +41,26 @@ jobs:
   examples:
     name: Build Examples
     runs-on: ubuntu-latest
-    needs: lint-and-build
+    needs: check
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Download library build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist/
 
-      - name: Install library deps
-        run: npm ci
+      - run: npm ci
 
-      - name: Install example deps & build
+      - name: Typecheck & build examples
         working-directory: examples
         run: |
           npm install
+          npx tsc --noEmit -p .
           npx vite build

@@ -1,17 +1,78 @@
-import React from 'react';
+import type React from 'react';
 
 // ============================================================================
-// Core Data Types
+// Geometry primitives
+// ============================================================================
+
+export interface XY {
+    x: number;
+    y: number;
+}
+
+export interface Rect {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
+// ============================================================================
+// Handles & anchors
+// ============================================================================
+
+export type HandlePosition = 'top' | 'right' | 'bottom' | 'left';
+export type HandleType = 'source' | 'target';
+
+/** A handle as the canvas knows it, in canvas coordinates. */
+export interface HandleInfo {
+    nodeId: string;
+    handleId: string;
+    type: HandleType;
+    position: HandlePosition;
+    x: number;
+    y: number;
+}
+
+/**
+ * How one end of an edge attaches to its node.
+ *
+ * - `fixed`    — the handle named by `sourceHandle` / `targetHandle` (the default).
+ * - `auto`     — whichever of the node's handles best faces the other end.
+ * - `floating` — anywhere on the node's outline, on the line toward the other end.
+ *                Works on nodes with no handles at all.
+ */
+export type AnchorMode = 'fixed' | 'auto' | 'floating';
+
+/** One mode for both ends, or a mode per end. */
+export type EdgeAnchor = AnchorMode | { source?: AnchorMode; target?: AnchorMode };
+
+// ============================================================================
+// Edge paths
+// ============================================================================
+
+/**
+ * The shape of an edge between its anchors (and through its waypoints).
+ *
+ * - `bezier`     — a smooth curve (the default).
+ * - `straight`   — straight segments, sharp pivots.
+ * - `step`       — orthogonal segments, square corners.
+ * - `smoothstep` — orthogonal segments, rounded corners.
+ */
+export type EdgePathType = 'bezier' | 'straight' | 'step' | 'smoothstep';
+
+// ============================================================================
+// Core data
 // ============================================================================
 
 export interface KGraphNode {
     id: string;
     type: string;
-    position: { x: number; y: number };
+    position: XY;
     data: Record<string, any>;
     selected?: boolean;
     dragging?: boolean;
     hidden?: boolean;
+    /** Size reported by the canvas (via a `dimensions` change) or set by the host. */
     width?: number;
     height?: number;
     group?: string;
@@ -23,11 +84,23 @@ export interface KGraphEdge {
     target: string;
     sourceHandle?: string;
     targetHandle?: string;
+    /** Key into `edgeTypes` (default `'default'`). */
     type?: string;
     data?: Record<string, any>;
     selected?: boolean;
     animated?: boolean;
+    hidden?: boolean;
+    style?: React.CSSProperties;
+    /** How the ends attach (default: `defaultEdgeOptions.anchor`, else `'fixed'`). */
+    anchor?: EdgeAnchor;
+    /** Path shape (default: `defaultEdgeOptions.path`, else `'bezier'`). */
+    path?: EdgePathType;
+    /** Pivot points, in canvas coordinates, the edge passes through in order. */
+    waypoints?: XY[];
 }
+
+/** Edge fields a canvas can default for every edge that does not set them. */
+export type DefaultEdgeOptions = Pick<KGraphEdge, 'type' | 'anchor' | 'path' | 'animated'>;
 
 export interface KGraphConnection {
     source: string;
@@ -37,27 +110,11 @@ export interface KGraphConnection {
 }
 
 // ============================================================================
-// Handle Types
-// ============================================================================
-
-export type HandlePosition = 'top' | 'right' | 'bottom' | 'left';
-export type HandleType = 'source' | 'target';
-
-export interface HandleInfo {
-    nodeId: string;
-    handleId: string;
-    type: HandleType;
-    position: HandlePosition;
-    x: number;
-    y: number;
-}
-
-// ============================================================================
-// Change Types (mirrors ReactFlow's change system for easy migration)
+// Changes (mirrors ReactFlow's change system for easy migration)
 // ============================================================================
 
 export type NodeChange =
-    | { type: 'position'; id: string; position?: { x: number; y: number }; dragging: boolean }
+    | { type: 'position'; id: string; position?: XY; dragging: boolean }
     | { type: 'select'; id: string; selected: boolean }
     | { type: 'remove'; id: string }
     | { type: 'add'; item: KGraphNode }
@@ -66,7 +123,9 @@ export type NodeChange =
 export type EdgeChange =
     | { type: 'select'; id: string; selected: boolean }
     | { type: 'remove'; id: string }
-    | { type: 'add'; item: KGraphEdge };
+    | { type: 'add'; item: KGraphEdge }
+    /** Merge `patch` into the edge (path type, anchor, waypoints, …). */
+    | { type: 'update'; id: string; patch: Partial<Omit<KGraphEdge, 'id'>> };
 
 // ============================================================================
 // Viewport
@@ -78,8 +137,49 @@ export interface KGraphViewport {
     zoom: number;
 }
 
+export interface FitViewOptions {
+    /** Fraction of the container left empty on each side (default 0.2). */
+    padding?: number;
+    /** Frame only these node ids (default: every visible node). */
+    nodes?: string[];
+    /** Cap the resulting zoom (default: the canvas maxZoom). */
+    maxZoom?: number;
+}
+
 // ============================================================================
-// Component Props
+// Layout
+// ============================================================================
+
+/** Direction the layers of an auto-layout flow: top→bottom, left→right, … */
+export type LayoutDirection = 'TB' | 'BT' | 'LR' | 'RL';
+
+export interface LayoutOptions {
+    /** Flow direction (default `'TB'`). */
+    direction?: LayoutDirection;
+    /** Gap between neighbours within a layer (default 40). */
+    nodeGap?: number;
+    /** Gap between layers (default 80). */
+    layerGap?: number;
+    /** Gap between disconnected components (default 80). */
+    componentGap?: number;
+    /** Top-left of the laid-out graph (default `{ x: 0, y: 0 }`). */
+    origin?: XY;
+    /** Crossing-reduction sweeps (default 12). */
+    iterations?: number;
+    /**
+     * Give edges that span several layers waypoints through the gaps, so they
+     * route between nodes instead of through them (default true).
+     */
+    routeEdges?: boolean;
+}
+
+export interface OrganizeOptions extends LayoutOptions {
+    /** Frame the result afterwards (default true). */
+    fitView?: boolean;
+}
+
+// ============================================================================
+// Component props
 // ============================================================================
 
 export interface NodeComponentProps {
@@ -91,6 +191,8 @@ export interface NodeComponentProps {
 
 export interface EdgeComponentProps {
     id: string;
+    source: string;
+    target: string;
     sourceX: number;
     sourceY: number;
     targetX: number;
@@ -98,6 +200,9 @@ export interface EdgeComponentProps {
     sourcePosition: HandlePosition;
     targetPosition: HandlePosition;
     selected: boolean;
+    /** Resolved path shape — pass straight to `getEdgePath`. */
+    path: EdgePathType;
+    waypoints?: XY[];
     data?: Record<string, any>;
     animated?: boolean;
     style?: React.CSSProperties;
@@ -112,7 +217,43 @@ export interface HandleProps {
 }
 
 // ============================================================================
-// Canvas Props
+// Context menu
+// ============================================================================
+
+export type ContextMenuItem =
+    | {
+        type?: 'item';
+        label: string;
+        onSelect: () => void;
+        icon?: React.ReactNode;
+        /** Hint shown at the right, e.g. "⌫". */
+        shortcut?: string;
+        /** Renders a check mark (radio-style choices). */
+        checked?: boolean;
+        disabled?: boolean;
+        danger?: boolean;
+    }
+    | { type: 'separator' }
+    | { type: 'label'; label: string };
+
+/** What was right-clicked, and where (canvas coordinates). */
+export type ContextMenuTarget =
+    | { kind: 'pane'; position: XY }
+    | { kind: 'node'; node: KGraphNode; position: XY }
+    | { kind: 'edge'; edge: KGraphEdge; position: XY };
+
+/**
+ * Builds the menu for a target. `defaults` are the canvas's built-in items —
+ * return them, extend them or replace them; return null (or `[]`) to leave the
+ * target to the browser's own menu.
+ */
+export type ContextMenuBuilder = (
+    target: ContextMenuTarget,
+    defaults: ContextMenuItem[],
+) => ContextMenuItem[] | null | undefined;
+
+// ============================================================================
+// Canvas props
 // ============================================================================
 
 export interface KGraphCanvasProps {
@@ -121,13 +262,30 @@ export interface KGraphCanvasProps {
     onNodesChange?: (changes: NodeChange[]) => void;
     onEdgesChange?: (changes: EdgeChange[]) => void;
     onConnect?: (connection: KGraphConnection) => void;
+    /** Veto a connection before `onConnect` fires. */
+    isValidConnection?: (connection: KGraphConnection) => boolean;
     onNodeClick?: (event: React.MouseEvent, node: KGraphNode) => void;
     onEdgeClick?: (event: React.MouseEvent, edge: KGraphEdge) => void;
     onPaneClick?: (event: React.MouseEvent) => void;
-    onDrop?: (event: React.DragEvent, position: { x: number; y: number }) => void;
+    /** Call `event.preventDefault()` to suppress the built-in menu for this target. */
+    onNodeContextMenu?: (event: React.MouseEvent, node: KGraphNode) => void;
+    onEdgeContextMenu?: (event: React.MouseEvent, edge: KGraphEdge) => void;
+    onPaneContextMenu?: (event: React.MouseEvent) => void;
+    onDrop?: (event: React.DragEvent, position: XY) => void;
     onDragOver?: (event: React.DragEvent) => void;
     nodeTypes?: Record<string, React.ComponentType<NodeComponentProps>>;
     edgeTypes?: Record<string, React.ComponentType<EdgeComponentProps>>;
+    /** Applied to every edge that does not set the field itself. */
+    defaultEdgeOptions?: DefaultEdgeOptions;
+    /**
+     * Built-in right-click menu: `true` for the defaults, a builder to extend
+     * or replace them per target (default off).
+     */
+    contextMenu?: boolean | ContextMenuBuilder;
+    /** Options for the built-in "organize" commands. */
+    layoutOptions?: LayoutOptions;
+    /** Drag waypoints of a selected edge; double-click an edge to add one (default true). */
+    waypointsEditable?: boolean;
     snapToGrid?: boolean;
     snapGrid?: [number, number];
     panOnDrag?: boolean;
@@ -135,6 +293,8 @@ export interface KGraphCanvasProps {
     nodesDraggable?: boolean;
     nodesConnectable?: boolean;
     elementsSelectable?: boolean;
+    /** Delete/Backspace removes the selection, Mod+A selects all, Escape clears (default true). */
+    keyboardShortcuts?: boolean;
     fitView?: boolean;
     showMiniMap?: boolean;
     /**
@@ -154,6 +314,7 @@ export interface KGraphCanvasProps {
     dotColor?: string;
     minZoom?: number;
     maxZoom?: number;
+    theme?: Partial<KGraphTheme>;
     className?: string;
     style?: React.CSSProperties;
     children?: React.ReactNode;
@@ -168,29 +329,48 @@ export interface MiniMapTheme {
 }
 
 // ============================================================================
-// Context
+// Theme
 // ============================================================================
 
-export interface FitViewOptions {
-    /** Fraction of the container left empty on each side (default 0.2). */
-    padding?: number;
-    /** Frame only these node ids (default: every node). */
-    nodes?: string[];
-    /** Cap the resulting zoom (default: the canvas maxZoom). */
-    maxZoom?: number;
+export interface KGraphTheme {
+    /** Canvas background. */
+    background: string;
+    grid: string;
+    /** Edges, arrows, the connection line and source handles. */
+    accent: string;
+    /** Hovered / selected accent. */
+    accentStrong: string;
+    /** Target handles. */
+    accentMuted: string;
+    nodeBackground: string;
+    nodeText: string;
+    /** Menus and the minimap. */
+    surface: string;
+    surfaceBorder: string;
+    surfaceHover: string;
+    text: string;
+    textMuted: string;
+    danger: string;
+    fontFamily: string;
 }
+
+// ============================================================================
+// Context
+// ============================================================================
 
 export interface KGraphContextValue {
     viewport: KGraphViewport;
     setViewport: React.Dispatch<React.SetStateAction<KGraphViewport>>;
-    screenToCanvasPosition: (screenX: number, screenY: number) => { x: number; y: number };
-    canvasToScreenPosition: (canvasX: number, canvasY: number) => { x: number; y: number };
+    screenToCanvasPosition: (screenX: number, screenY: number) => XY;
+    canvasToScreenPosition: (canvasX: number, canvasY: number) => XY;
     fitView: (options?: FitViewOptions) => void;
     zoomIn: () => void;
     zoomOut: () => void;
     zoomTo: (level: number) => void;
-    registerHandle: (info: HandleInfo) => void;
-    unregisterHandle: (nodeId: string, handleId: string) => void;
+    /** Lay the graph out (layered DAG) and apply it through `onNodesChange` / `onEdgesChange`. */
+    organize: (options?: OrganizeOptions) => void;
+    /** A node's rect in canvas coordinates, using its measured size. */
+    getNodeRect: (nodeId: string) => Rect | undefined;
     getHandlePosition: (nodeId: string, handleId: string) => HandleInfo | undefined;
     getAllHandles: () => Map<string, HandleInfo>;
     containerRef: React.RefObject<HTMLDivElement | null>;

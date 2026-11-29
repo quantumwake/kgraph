@@ -1,7 +1,7 @@
 /**
  * Interactive Callbacks Example
  *
- * Event log panel showing all callbacks in real time, with drag & drop and context menus.
+ * Event log panel showing all callbacks in real time, with drag & drop and the built-in context menu.
  */
 import React, { useState, useCallback } from 'react';
 import {
@@ -12,7 +12,7 @@ import {
 } from '@quantumwake/kgraph';
 import type { KGraphNode, KGraphEdge, KGraphConnection, NodeComponentProps } from '@quantumwake/kgraph';
 import NodePalette from './src/NodePalette';
-import ContextMenu, { ContextMenuState } from './src/ContextMenu';
+import { nodeActions } from './src/menu';
 
 const ColorNode: React.FC<NodeComponentProps> = ({ data, selected }) => (
     <div style={{
@@ -65,7 +65,6 @@ export default function InteractiveCallbacks() {
     const [nodes, setNodes] = useState(initialNodes);
     const [edges, setEdges] = useState(initialEdges);
     const [events, setEvents] = useState<string[]>([]);
-    const [menu, setMenu] = useState<ContextMenuState | null>(null);
 
     const log = useCallback((msg: string) => {
         setEvents(prev => [...prev.slice(-19), `${new Date().toLocaleTimeString()} ${msg}`]);
@@ -81,40 +80,32 @@ export default function InteractiveCallbacks() {
     }, [log]);
 
     return (
-        <div style={{ width: '100%', height: '100%' }} onContextMenu={e => {
-            const wrapper = (e.target as HTMLElement).closest('.kgraph-node-wrapper');
-            e.preventDefault();
-            if (wrapper) {
-                const nodeId = wrapper.querySelector('[data-nodeid]')?.getAttribute('data-nodeid');
-                const node = nodes.find(n => n.id === nodeId);
-                if (node) setMenu({ x: e.clientX, y: e.clientY, title: node.data.label, items: [
-                    { label: 'Edit Label', icon: '✏️', action: () => { const name = prompt('Label:', node.data.label); if (name) { setNodes(prev => prev.map(n => n.id === node.id ? { ...n, data: { ...n.data, label: name } } : n)); log(`Renamed → ${name}`); }}},
-                    { label: 'Duplicate', icon: '📋', action: () => { setNodes(prev => [...prev, { ...node, id: `n-${Date.now()}`, position: { x: node.position.x + 32, y: node.position.y + 32 }, selected: false }]); log(`Duplicated: ${node.data.label}`); }},
-                    { label: '', action: () => {}, separator: true },
-                    { label: 'Delete', icon: '🗑', danger: true, action: () => { log(`Deleted: ${node.data.label}`); setNodes(prev => prev.filter(n => n.id !== node.id)); setEdges(prev => prev.filter(ed => ed.source !== node.id && ed.target !== node.id)); }},
-                ]});
-            } else {
-                setMenu({ x: e.clientX, y: e.clientY, title: 'Add Node', items: palette.map(p => ({
-                    label: p.label, action: () => { const n = { id: `n-${Date.now()}`, type: 'color', position: { x: e.clientX - 200, y: e.clientY - 50 }, data: { label: p.label, color: p.color } }; setNodes(prev => [...prev, n]); log(`Added: ${p.label}`); },
-                })) });
-            }
-        }}>
-            <KGraphCanvas
-                nodes={nodes} edges={edges}
-                onNodesChange={(c) => setNodes(applyNodeChanges(c, nodes))}
-                onEdgesChange={(c) => setEdges(applyEdgeChanges(c, edges))}
-                onNodeClick={(_, node) => log(`Node clicked: ${node.data.label}`)}
-                onEdgeClick={(_, edge) => log(`Edge clicked: ${edge.id}`)}
-                onPaneClick={() => log('Pane clicked')}
-                onConnect={(conn: KGraphConnection) => { log(`Connected: ${conn.source} → ${conn.target}`); setEdges(prev => [...prev, { id: `e-${Date.now()}`, ...conn }]); }}
-                nodeTypes={{ color: ColorNode }}
-                onDrop={onDrop}
-                fitView
-            >
-                <NodePalette items={palette} />
-                <EventLog events={events} />
-            </KGraphCanvas>
-            <ContextMenu menu={menu} onClose={() => setMenu(null)} />
-        </div>
+        <KGraphCanvas
+            nodes={nodes} edges={edges}
+            onNodesChange={(c) => setNodes((ns) => applyNodeChanges(c, ns))}
+            onEdgesChange={(c) => setEdges((es) => applyEdgeChanges(c, es))}
+            onNodeClick={(_, node) => log(`Node clicked: ${node.data.label}`)}
+            onEdgeClick={(_, edge) => log(`Edge clicked: ${edge.id}`)}
+            onPaneClick={() => log('Pane clicked')}
+            onConnect={(conn: KGraphConnection) => { log(`Connected: ${conn.source} → ${conn.target}`); setEdges(prev => [...prev, { id: `e-${Date.now()}`, ...conn }]); }}
+            nodeTypes={{ color: ColorNode }}
+            onDrop={onDrop}
+            contextMenu={(target, defaults) => {
+                if (target.kind === 'pane') {
+                    return [
+                        { type: 'label', label: 'Add node' },
+                        ...palette.map((p) => ({ label: p.label, onSelect: () => { setNodes((ns) => [...ns, { id: `n-${Date.now()}`, type: 'color', position: target.position, data: { label: p.label, color: p.color } }]); log(`Added: ${p.label}`); } })),
+                        { type: 'separator' },
+                        ...defaults,
+                    ];
+                }
+                if (target.kind === 'node') return [...nodeActions(target.node, setNodes), ...defaults];
+                return defaults;
+            }}
+            fitView
+        >
+            <NodePalette items={palette} />
+            <EventLog events={events} />
+        </KGraphCanvas>
     );
 }

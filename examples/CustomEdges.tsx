@@ -1,26 +1,26 @@
 /**
  * Custom Edges Example
  *
- * Labeled, animated, and success edge styles with arrow markers.
+ * Labeled, animated, and success edge styles with arrow markers. Each one draws
+ * its path with getEdgePath(props), so it honours the edge's path type and waypoints.
  */
 import React, { useState, useCallback } from 'react';
 import {
     KGraphCanvas,
     Handle,
     EdgeLabel,
-    getBezierPath,
+    getEdgePath,
     useKGraph,
     applyNodeChanges,
     applyEdgeChanges,
 } from '@quantumwake/kgraph';
-import type { KGraphNode, KGraphEdge, KGraphConnection, NodeComponentProps, EdgeComponentProps } from '@quantumwake/kgraph';
+import type { KGraphNode, KGraphEdge, NodeComponentProps, EdgeComponentProps } from '@quantumwake/kgraph';
 import NodePalette from './src/NodePalette';
-import ContextMenu, { ContextMenuState } from './src/ContextMenu';
+import { nodeActions } from './src/menu';
 
-const LabeledEdge: React.FC<EdgeComponentProps> = ({
-    sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, selected,
-}) => {
-    const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
+const LabeledEdge: React.FC<EdgeComponentProps> = (props) => {
+    const { selected } = props;
+    const [path, labelX, labelY] = getEdgePath(props);
     const { getViewport } = useKGraph();
     return (
         <g>
@@ -35,10 +35,9 @@ const LabeledEdge: React.FC<EdgeComponentProps> = ({
     );
 };
 
-const AnimatedEdge: React.FC<EdgeComponentProps> = ({
-    sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, selected,
-}) => {
-    const [path] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
+const AnimatedEdge: React.FC<EdgeComponentProps> = (props) => {
+    const { selected } = props;
+    const [path] = getEdgePath(props);
     return (
         <g>
             <path d={path} fill="none" stroke="transparent" strokeWidth={20} />
@@ -49,10 +48,9 @@ const AnimatedEdge: React.FC<EdgeComponentProps> = ({
     );
 };
 
-const SuccessEdge: React.FC<EdgeComponentProps> = ({
-    sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, selected,
-}) => {
-    const [path] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
+const SuccessEdge: React.FC<EdgeComponentProps> = (props) => {
+    const { selected } = props;
+    const [path] = getEdgePath(props);
     return (
         <g>
             <path d={path} fill="none" stroke="transparent" strokeWidth={20} />
@@ -87,14 +85,13 @@ const initialNodes: KGraphNode[] = [
 const initialEdges: KGraphEdge[] = [
     { id: 'e-ab', source: 'a', target: 'b', type: 'labeled' },
     { id: 'e-ac', source: 'a', target: 'c', type: 'animated' },
-    { id: 'e-bd', source: 'b', target: 'd', type: 'success' },
+    { id: 'e-bd', source: 'b', target: 'd', type: 'success', path: 'smoothstep' },
     { id: 'e-cd', source: 'c', target: 'd', type: 'success' },
 ];
 
 export default function CustomEdges() {
     const [nodes, setNodes] = useState(initialNodes);
     const [edges, setEdges] = useState(initialEdges);
-    const [menu, setMenu] = useState<ContextMenuState | null>(null);
 
     const onDrop = useCallback((e: React.DragEvent, position: { x: number; y: number }) => {
         const raw = e.dataTransfer.getData('application/kgraph-node');
@@ -103,37 +100,29 @@ export default function CustomEdges() {
     }, []);
 
     return (
-        <div style={{ width: '100%', height: '100%' }} onContextMenu={e => {
-            const wrapper = (e.target as HTMLElement).closest('.kgraph-node-wrapper');
-            e.preventDefault();
-            if (wrapper) {
-                const nodeId = wrapper.querySelector('[data-nodeid]')?.getAttribute('data-nodeid');
-                const node = nodes.find(n => n.id === nodeId);
-                if (node) setMenu({ x: e.clientX, y: e.clientY, title: node.data.label, items: [
-                    { label: 'Edit Label', icon: '✏️', action: () => { const name = prompt('Label:', node.data.label); if (name) setNodes(prev => prev.map(n => n.id === node.id ? { ...n, data: { ...n.data, label: name } } : n)); }},
-                    { label: 'Duplicate', icon: '📋', action: () => setNodes(prev => [...prev, { ...node, id: `n-${Date.now()}`, position: { x: node.position.x + 32, y: node.position.y + 32 }, selected: false }]) },
-                    { label: '', action: () => {}, separator: true },
-                    { label: 'Delete', icon: '🗑', danger: true, action: () => { setNodes(prev => prev.filter(n => n.id !== node.id)); setEdges(prev => prev.filter(ed => ed.source !== node.id && ed.target !== node.id)); }},
-                ]});
-            } else {
-                setMenu({ x: e.clientX, y: e.clientY, title: 'Add Node', items: [
-                    { label: 'Node', action: () => setNodes(prev => [...prev, { id: `n-${Date.now()}`, type: 'simple', position: { x: e.clientX - 200, y: e.clientY - 50 }, data: { label: 'New Node' } }]) },
-                ]});
-            }
-        }}>
-            <KGraphCanvas
-                nodes={nodes} edges={edges}
-                onNodesChange={(c) => setNodes(applyNodeChanges(c, nodes))}
-                onEdgesChange={(c) => setEdges(applyEdgeChanges(c, edges))}
-                onConnect={(conn: KGraphConnection) => setEdges(prev => [...prev, { id: `e-${Date.now()}`, ...conn }])}
-                nodeTypes={{ simple: SimpleNode }}
-                edgeTypes={edgeTypes}
-                onDrop={onDrop}
-                fitView
-            >
-                <NodePalette items={palette} />
-            </KGraphCanvas>
-            <ContextMenu menu={menu} onClose={() => setMenu(null)} />
-        </div>
+        <KGraphCanvas
+            nodes={nodes} edges={edges}
+            onNodesChange={(c) => setNodes((ns) => applyNodeChanges(c, ns))}
+            onEdgesChange={(c) => setEdges((es) => applyEdgeChanges(c, es))}
+            onConnect={(conn) => setEdges((es) => [...es, { id: `e-${Date.now()}`, ...conn }])}
+            nodeTypes={{ simple: SimpleNode }}
+            edgeTypes={edgeTypes}
+            onDrop={onDrop}
+            contextMenu={(target, defaults) => {
+                if (target.kind === 'pane') {
+                    return [
+                        { type: 'label', label: 'Add node' },
+                        { label: 'Node', onSelect: () => setNodes((ns) => [...ns, { id: `n-${Date.now()}`, type: 'simple', position: target.position, data: { label: 'New Node' } }]) },
+                        { type: 'separator' },
+                        ...defaults,
+                    ];
+                }
+                if (target.kind === 'node') return [...nodeActions(target.node, setNodes), ...defaults];
+                return defaults;
+            }}
+            fitView
+        >
+            <NodePalette items={palette} />
+        </KGraphCanvas>
     );
 }

@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import { useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { Handle } from '../index';
 import type { NodeComponentProps, HandleType, HandlePosition } from '../types';
 import { Database, Cpu, Shuffle, FunctionSquare, Plug, Minus, Plus, type LucideIcon } from 'lucide-react';
@@ -75,19 +75,59 @@ const HANDLES: { id: string; type: HandleType; position: HandlePosition }[] = [
 ];
 const hiddenHandle = { opacity: 0, width: 8, height: 8, pointerEvents: 'none' as const };
 
+const truncate: CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+
+function Handles() {
+    return (
+        <>
+            {HANDLES.map((h) => (
+                <Handle key={`${h.type}-${h.position}`} id={h.id} type={h.type} position={h.position} style={hiddenHandle} />
+            ))}
+        </>
+    );
+}
+
+/** A small icon button that lights up on hover. */
+function IconButton({ title, onClick, style, children }: { title: string; onClick: (e: MouseEvent) => void; style?: CSSProperties; children: ReactNode }) {
+    const [hover, setHover] = useState(false);
+    return (
+        <button
+            type="button"
+            title={title}
+            onClick={onClick}
+            onMouseDown={(e) => e.stopPropagation()}
+            onMouseEnter={() => setHover(true)}
+            onMouseLeave={() => setHover(false)}
+            style={{
+                display: 'flex', padding: 2, border: 'none', borderRadius: 4, cursor: 'pointer',
+                background: hover ? 'rgba(255,255,255,0.1)' : 'transparent',
+                color: hover ? '#e2e8f0' : '#64748b',
+                ...style,
+            }}
+        >
+            {children}
+        </button>
+    );
+}
+
 /**
  * StudioNode — read-only kgraph node card in the Alethic ISM studio aesthetic
  * (gradient tinted by type, neon accent header, glowing border when selected).
- * Display fields come from node.data (StudioNodeData).
+ * Display fields come from node.data (StudioNodeData). Inline styles only.
  */
 export function StudioNode({ data, selected }: NodeComponentProps) {
+    const [hover, setHover] = useState(false);
     const d = data as StudioNodeData;
     const kind: StudioNodeKind = d.kind && d.kind in KIND ? d.kind : 'processor';
     const cfg = KIND[kind];
     const Icon = cfg.icon;
     const title = d.title || d.typeLabel || kind;
+    const tooltip = `${d.typeLabel ?? ''} · ${title}`;
 
-    const shellStyle = {
+    const shell: CSSProperties = {
+        position: 'relative',
+        borderRadius: 8,
+        boxSizing: 'border-box',
         backgroundImage: `linear-gradient(135deg, ${cfg.glow} 0%, #1e1e22 55%, #161618 100%)`,
         border: `1.5px solid ${selected ? cfg.accent : '#33333a'}`,
         boxShadow: selected ? `0 0 0 1px ${cfg.accent}, 0 0 18px ${cfg.glow}` : '0 1px 3px rgba(0,0,0,0.4)',
@@ -100,29 +140,31 @@ export function StudioNode({ data, selected }: NodeComponentProps) {
 
     if (d.collapsed) {
         return (
-            <div className="group relative" style={{ width: NODE_COLLAPSED, height: NODE_COLLAPSED }}>
-                <div className="relative flex h-full w-full items-center justify-center rounded-lg" style={shellStyle} title={`${d.typeLabel ?? ''} · ${title}`}>
-                    {HANDLES.map((h) => (
-                        <Handle key={`${h.type}-${h.position}`} id={h.id} type={h.type} position={h.position} style={hiddenHandle} />
-                    ))}
-                    <Icon className="h-5 w-5" style={{ color: cfg.accent }} />
-                    <button
-                        onClick={toggle}
-                        title="Expand"
-                        className="absolute right-0.5 top-0.5 hidden rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-slate-100 group-hover:block"
-                    >
-                        <Plus className="h-3 w-3" />
-                    </button>
+            <div
+                style={{ position: 'relative', width: NODE_COLLAPSED, height: NODE_COLLAPSED }}
+                onMouseEnter={() => setHover(true)}
+                onMouseLeave={() => setHover(false)}
+            >
+                <div style={{ ...shell, display: 'flex', width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' }} title={tooltip}>
+                    <Handles />
+                    <Icon size={20} color={cfg.accent} />
+                    {d.onToggleCollapse && hover && (
+                        <IconButton title="Expand" onClick={toggle} style={{ position: 'absolute', right: 2, top: 2 }}>
+                            <Plus size={12} />
+                        </IconButton>
+                    )}
                 </div>
                 <div
-                    className="pointer-events-none absolute left-1/2 top-full mt-1 w-44 -translate-x-1/2 text-center leading-tight opacity-50 transition-opacity duration-200 group-hover:opacity-100"
-                    title={`${d.typeLabel ?? ''} · ${title}`}
+                    title={tooltip}
+                    style={{
+                        pointerEvents: 'none', position: 'absolute', left: '50%', top: '100%', marginTop: 4, width: 176,
+                        transform: 'translateX(-50%)', textAlign: 'center', lineHeight: 1.25,
+                        opacity: hover ? 1 : 0.5, transition: 'opacity 200ms',
+                    }}
                 >
-                    <div className="break-words text-[10px] font-medium" style={{ color: '#e2e8f0' }}>
-                        {title}
-                    </div>
+                    <div style={{ overflowWrap: 'break-word', fontSize: 10, fontWeight: 500, color: '#e2e8f0' }}>{title}</div>
                     {d.typeLabel ? (
-                        <div className="break-words text-[9px] uppercase tracking-wide" style={{ color: cfg.accent }}>
+                        <div style={{ overflowWrap: 'break-word', fontSize: 9, textTransform: 'uppercase', letterSpacing: '0.025em', color: cfg.accent }}>
                             {d.typeLabel}
                         </div>
                     ) : null}
@@ -132,31 +174,25 @@ export function StudioNode({ data, selected }: NodeComponentProps) {
     }
 
     return (
-        <div className="group relative overflow-hidden rounded-lg" style={{ width: NODE_WIDTH, height: NODE_HEIGHT, ...shellStyle }}>
-            {HANDLES.map((h) => (
-                <Handle key={`${h.type}-${h.position}`} id={h.id} type={h.type} position={h.position} style={hiddenHandle} />
-            ))}
-
-            <div className="flex items-center gap-2 px-3 py-2" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                <Icon className="h-4 w-4 flex-shrink-0" style={{ color: cfg.accent }} />
-                <span className="truncate text-[11px] font-semibold uppercase tracking-wide" style={{ color: cfg.accent }}>
+        <div style={{ ...shell, overflow: 'hidden', width: NODE_WIDTH, height: NODE_HEIGHT }}>
+            <Handles />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                <Icon size={16} color={cfg.accent} style={{ flexShrink: 0 }} />
+                <span style={{ ...truncate, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.025em', color: cfg.accent }}>
                     {d.typeLabel}
                 </span>
                 {d.onToggleCollapse ? (
-                    <button onClick={toggle} title="Collapse" className="ml-auto rounded p-0.5 text-slate-500 hover:bg-white/10 hover:text-slate-200">
-                        <Minus className="h-3.5 w-3.5" />
-                    </button>
+                    <IconButton title="Collapse" onClick={toggle} style={{ marginLeft: 'auto' }}>
+                        <Minus size={14} />
+                    </IconButton>
                 ) : null}
             </div>
-
-            <div className="px-3 py-2">
-                <div className="truncate text-sm font-medium" style={{ color: '#f1f5f9' }} title={title}>
+            <div style={{ padding: '8px 12px' }}>
+                <div style={{ ...truncate, fontSize: 14, lineHeight: '20px', fontWeight: 500, color: '#f1f5f9' }} title={title}>
                     {title}
                 </div>
                 {d.subtitle ? (
-                    <div className="mt-0.5 truncate text-xs" style={{ color: '#94a3b8' }}>
-                        {d.subtitle}
-                    </div>
+                    <div style={{ ...truncate, marginTop: 2, fontSize: 12, lineHeight: '16px', color: '#94a3b8' }}>{d.subtitle}</div>
                 ) : null}
             </div>
         </div>

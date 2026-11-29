@@ -1,6 +1,7 @@
 import React from 'react';
-import type { NodeComponentProps } from './types';
+import type { NodeComponentProps } from '../types';
 import Handle from './Handle';
+import { useKGraphTheme } from '../theme';
 
 /**
  * CollapsibleGroupNode — a labelled band with a header strip, or, when
@@ -15,7 +16,7 @@ import Handle from './Handle';
  *   data.open       true | false
  *   data.onToggle   () => void             → the chevron
  *   data.onClick    () => void             → the header
- *   data.tint       "#34d399"
+ *   data.tint       "#34d399"  (default: the theme accent)
  *   data.width / data.height               → the frame (open) or chip (closed)
  *   data.selected / data.dim
  *   data.handles    { in: 'target-2', out: 'source-3' }  (defaults)
@@ -36,11 +37,10 @@ export interface GroupNodeData {
     handles?: { in?: string; out?: string };
 }
 
-const DEFAULT_TINT = '#8b5cf6';
-
 export const CollapsibleGroupNode: React.FC<NodeComponentProps> = ({ data }) => {
     const d = data as GroupNodeData;
-    const tint = d.tint || DEFAULT_TINT;
+    const theme = useKGraphTheme();
+    const tint = d.tint || theme.accent;
     const open = d.open !== false;
     const header = d.headerHeight ?? 28;
     const width = d.width ?? 240;
