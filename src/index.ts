@@ -52,6 +52,7 @@ export type {
     KGraphCanvasProps,
     KGraphContextValue,
     KGraphTheme,
+    MiniMapTheme,
     DefaultEdgeOptions,
     FitViewOptions,
     NodeChange,

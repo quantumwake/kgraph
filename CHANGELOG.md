@@ -20,6 +20,7 @@ Dynamic anchors, edge paths with pivots, auto-layout and context menus. The sour
 - `useNodeId()`, `getNodeRect()`, `canvasToScreenPosition` on `useKGraph()`.
 - `EdgeComponentProps` gains `source`, `target`, `path`, `waypoints`.
 - `StudioGraph` (ism) takes `defaultEdgeOptions`; `CleanEdge` honours path types and waypoints.
+- Carried over from #1: `miniMap` (`MiniMapTheme`: background / border / mask / node colours, node colour may be a function) and `dotColor` override the theme for the minimap and the grid; `MiniMapTheme` is now exported.
 
 ### Changed
 

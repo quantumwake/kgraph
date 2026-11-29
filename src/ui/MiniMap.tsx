@@ -1,10 +1,10 @@
 import React, { useMemo, useRef, useSyncExternalStore } from 'react';
-import type { KGraphNode, KGraphViewport, Rect } from '../types';
+import type { KGraphNode, KGraphViewport, MiniMapTheme, Rect } from '../types';
 import { nodeBox } from '../geometry/node';
 import { useCanvasInternals } from '../core/KGraphProvider';
 import { useKGraphTheme } from '../theme';
 
-interface MiniMapProps {
+interface MiniMapProps extends MiniMapTheme {
     nodes: KGraphNode[];
     viewport: KGraphViewport;
     onViewportChange: (viewport: KGraphViewport) => void;
@@ -17,14 +17,15 @@ interface MiniMapProps {
 /** Overview of the graph; click to centre the viewport there. */
 const MiniMap: React.FC<MiniMapProps> = ({
     nodes, viewport, onViewportChange, containerWidth, containerHeight, width = 200, height = 150,
+    backgroundColor, borderColor, maskColor, nodeColor,
 }) => {
     const ref = useRef<SVGSVGElement>(null);
     const theme = useKGraphTheme();
     const { store } = useCanvasInternals();
     const version = useSyncExternalStore(store.subscribe, store.version, store.version);
 
-    const rects = useMemo<Rect[]>(
-        () => nodes.filter((n) => !n.hidden).map((n) => nodeBox(n, store.get(n.id))),
+    const rects = useMemo<Array<Rect & { node: KGraphNode }>>(
+        () => nodes.filter((n) => !n.hidden).map((n) => ({ ...nodeBox(n, store.get(n.id)), node: n })),
         // `version`: re-read sizes when nodes are measured.
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [nodes, store, version],
@@ -66,25 +67,25 @@ const MiniMap: React.FC<MiniMapProps> = ({
     return (
         <div
             className="kgraph-minimap"
-            style={{ position: 'absolute', bottom: 10, right: 10, zIndex: 20, borderRadius: 2, overflow: 'hidden', border: `1px solid ${theme.surfaceBorder}` }}
+            style={{ position: 'absolute', bottom: 10, right: 10, zIndex: 20, borderRadius: 2, overflow: 'hidden', border: `1px solid ${borderColor ?? theme.surfaceBorder}` }}
         >
-            <svg ref={ref} width={width} height={height} style={{ backgroundColor: theme.surface, display: 'block', cursor: 'pointer' }} onClick={onClick}>
-                {rects.map((r, i) => (
+            <svg ref={ref} width={width} height={height} style={{ backgroundColor: backgroundColor ?? theme.surface, display: 'block', cursor: 'pointer' }} onClick={onClick}>
+                {rects.map((r) => (
                     <rect
-                        key={i}
+                        key={r.node.id}
                         x={ox + (r.x - bounds.x) * scale}
                         y={oy + (r.y - bounds.y) * scale}
                         width={Math.max(r.width * scale, 4)}
                         height={Math.max(r.height * scale, 3)}
-                        fill={theme.accentStrong}
+                        fill={typeof nodeColor === 'function' ? nodeColor(r.node) : nodeColor ?? theme.accentStrong}
                         rx={1}
                     />
                 ))}
                 {/* Everything outside the viewport, dimmed. */}
                 <path
                     fillRule="evenodd"
-                    fill={theme.background}
-                    fillOpacity={0.85}
+                    fill={maskColor ?? theme.background}
+                    fillOpacity={maskColor ? 1 : 0.85}
                     d={`M0,0 H${width} V${height} H0 Z M${view.x},${view.y} h${view.width} v${view.height} h${-view.width} Z`}
                 />
                 <rect {...view} fill="none" stroke={theme.accentStrong} strokeOpacity={0.6} strokeWidth={1.5} />
