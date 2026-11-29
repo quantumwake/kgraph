@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { KGraphNode, NodeChange } from './types';
+import { useCallback, useMemo, useState } from 'react';
+import type { KGraphNode, NodeChange, XY } from '../types';
 
 /**
  * positions — the host computes a layout; the viewer drags things where
@@ -12,7 +12,7 @@ import { KGraphNode, NodeChange } from './types';
  * moved, so dragging a member carries its credentials along and the next
  * re-layout keeps them attached.
  */
-export type Positions = Record<string, { x: number; y: number }>;
+export type Positions = Record<string, XY>;
 
 export type ParentOf = (id: string) => string | undefined;
 
@@ -87,9 +87,12 @@ export interface PersistedPositions {
 export function usePersistedPositions(key: string | null, parentOf?: ParentOf): PersistedPositions {
     const [overrides, setOverrides] = useState<Positions>(() => (key ? loadPositions(key) : {}));
 
-    useEffect(() => {
+    // A new key loads its own overrides — adjusted during render, not in an effect.
+    const [loadedKey, setLoadedKey] = useState(key);
+    if (loadedKey !== key) {
+        setLoadedKey(key);
         setOverrides(key ? loadPositions(key) : {});
-    }, [key]);
+    }
 
     const onNodesChange = useCallback((changes: NodeChange[]) => {
         const moves = changes.filter((c) => c.type === 'position' && c.position);

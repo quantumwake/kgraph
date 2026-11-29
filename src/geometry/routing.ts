@@ -1,5 +1,5 @@
-import { HandlePosition } from './types';
-import { getBezierPath, getControlWithCurvature } from './bezier';
+import type { HandlePosition, Rect } from '../types';
+import { getBezierPath, getControlWithCurvature, polylinePath } from './paths';
 
 /**
  * routing — an edge path that goes AROUND nodes instead of through them.
@@ -11,13 +11,6 @@ import { getBezierPath, getControlWithCurvature } from './bezier';
  * back flagged `clear: false` so the host can dim it and hide its label
  * until hovered (LabeledEdge does exactly that).
  */
-export interface Rect {
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-}
-
 export interface RouteOptions {
     sourceX: number;
     sourceY: number;
@@ -101,28 +94,6 @@ function dedupe(pts: Pt[]): Pt[] {
         if (!last || Math.abs(last[0] - p[0]) > 0.5 || Math.abs(last[1] - p[1]) > 0.5) out.push(p);
     }
     return out;
-}
-
-// A polyline as an SVG path with rounded corners.
-function roundedPath(pts: Pt[], radius: number): string {
-    if (pts.length < 2) return '';
-    let d = `M${pts[0][0]},${pts[0][1]}`;
-    for (let i = 1; i < pts.length - 1; i++) {
-        const [px, py] = pts[i - 1];
-        const [cx, cy] = pts[i];
-        const [nx, ny] = pts[i + 1];
-        const inLen = Math.hypot(cx - px, cy - py);
-        const outLen = Math.hypot(nx - cx, ny - cy);
-        const r = Math.min(radius, inLen / 2, outLen / 2);
-        const ax = cx - ((cx - px) / inLen) * r;
-        const ay = cy - ((cy - py) / inLen) * r;
-        const bx = cx + ((nx - cx) / outLen) * r;
-        const by = cy + ((ny - cy) / outLen) * r;
-        d += ` L${ax},${ay} Q${cx},${cy} ${bx},${by}`;
-    }
-    const last = pts[pts.length - 1];
-    d += ` L${last[0]},${last[1]}`;
-    return d;
 }
 
 // The label sits on the longest interior segment (the channel), or the
@@ -211,21 +182,8 @@ export function routeEdge(o: RouteOptions): Route {
         if (!polylineClear(line, obstacles, m)) continue;
 
         const [lx, ly] = labelOn(line);
-        return { path: roundedPath(line, o.radius ?? 8), labelX: lx, labelY: ly, clear: true };
+        return { path: polylinePath(line.map(([x, y]) => ({ x, y })), o.radius ?? 8), labelX: lx, labelY: ly, clear: true };
     }
 
     return { path, labelX, labelY, clear: false };
-}
-
-/** nodeRects — the obstacle list for a set of nodes (ids to skip aside). */
-export function nodeRects(
-    nodes: Array<{ id: string; position: { x: number; y: number }; width?: number; height?: number; hidden?: boolean }>,
-    skip: string[] = [],
-): Rect[] {
-    const out: Rect[] = [];
-    for (const n of nodes) {
-        if (n.hidden || skip.includes(n.id)) continue;
-        out.push({ x: n.position.x, y: n.position.y, width: n.width || 200, height: n.height || 100 });
-    }
-    return out;
 }

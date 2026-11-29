@@ -1,7 +1,7 @@
 /**
  * MiniMap & Background Example
  *
- * Category-colored pipeline with minimap navigation, drag & drop, and context menus.
+ * Category-colored pipeline with minimap navigation, drag & drop, and the built-in context menu.
  */
 import React, { useState, useCallback } from 'react';
 import {
@@ -10,9 +10,9 @@ import {
     applyNodeChanges,
     applyEdgeChanges,
 } from '@quantumwake/kgraph';
-import type { KGraphNode, KGraphEdge, KGraphConnection, NodeComponentProps } from '@quantumwake/kgraph';
+import type { KGraphNode, KGraphEdge, NodeComponentProps } from '@quantumwake/kgraph';
 import NodePalette from './src/NodePalette';
-import ContextMenu, { ContextMenuState } from './src/ContextMenu';
+import { nodeActions } from './src/menu';
 
 const colors: Record<string, string> = { source: '#22c55e', transform: '#3b82f6', sink: '#ef4444' };
 
@@ -61,7 +61,6 @@ const initialEdges: KGraphEdge[] = [
 export default function MiniMapOptions() {
     const [nodes, setNodes] = useState(initialNodes);
     const [edges, setEdges] = useState(initialEdges);
-    const [menu, setMenu] = useState<ContextMenuState | null>(null);
 
     const onDrop = useCallback((e: React.DragEvent, position: { x: number; y: number }) => {
         const raw = e.dataTransfer.getData('application/kgraph-node');
@@ -71,43 +70,31 @@ export default function MiniMapOptions() {
     }, []);
 
     return (
-        <div style={{ width: '100%', height: '100%' }} onContextMenu={e => {
-            const wrapper = (e.target as HTMLElement).closest('.kgraph-node-wrapper');
-            e.preventDefault();
-            if (wrapper) {
-                const nodeId = wrapper.querySelector('[data-nodeid]')?.getAttribute('data-nodeid');
-                const node = nodes.find(n => n.id === nodeId);
-                if (node) setMenu({ x: e.clientX, y: e.clientY, title: node.data.label, items: [
-                    { label: 'Edit Label', icon: '✏️', action: () => { const name = prompt('Label:', node.data.label); if (name) setNodes(prev => prev.map(n => n.id === node.id ? { ...n, data: { ...n.data, label: name } } : n)); }},
-                    { label: 'Change Category', icon: '🏷️', action: () => {
-                        const cat = prompt('Category (source/transform/sink):', node.data.category);
-                        if (cat && ['source', 'transform', 'sink'].includes(cat)) setNodes(prev => prev.map(n => n.id === node.id ? { ...n, data: { ...n.data, category: cat } } : n));
-                    }},
-                    { label: 'Duplicate', icon: '📋', action: () => setNodes(prev => [...prev, { ...node, id: `n-${Date.now()}`, position: { x: node.position.x + 32, y: node.position.y + 32 }, selected: false }]) },
-                    { label: '', action: () => {}, separator: true },
-                    { label: 'Delete', icon: '🗑', danger: true, action: () => { setNodes(prev => prev.filter(n => n.id !== node.id)); setEdges(prev => prev.filter(ed => ed.source !== node.id && ed.target !== node.id)); }},
-                ]});
-            } else {
-                setMenu({ x: e.clientX, y: e.clientY, title: 'Add Node', items: palette.map(p => ({
-                    label: p.label, action: () => setNodes(prev => [...prev, { id: `n-${Date.now()}`, type: 'cat', position: { x: e.clientX - 200, y: e.clientY - 50 }, data: { label: p.label, category: catMap[p.label] || 'transform' } }]),
-                })) });
-            }
-        }}>
-            <KGraphCanvas
-                nodes={nodes} edges={edges}
-                onNodesChange={(c) => setNodes(applyNodeChanges(c, nodes))}
-                onEdgesChange={(c) => setEdges(applyEdgeChanges(c, edges))}
-                onConnect={(conn: KGraphConnection) => setEdges(prev => [...prev, { id: `e-${Date.now()}`, ...conn }])}
-                nodeTypes={{ cat: CategoryNode }}
-                onDrop={onDrop}
-                fitView
-                showMiniMap
-                showBackground
-                backgroundGap={24}
-            >
-                <NodePalette items={palette} />
-            </KGraphCanvas>
-            <ContextMenu menu={menu} onClose={() => setMenu(null)} />
-        </div>
+        <KGraphCanvas
+            nodes={nodes} edges={edges}
+            onNodesChange={(c) => setNodes((ns) => applyNodeChanges(c, ns))}
+            onEdgesChange={(c) => setEdges((es) => applyEdgeChanges(c, es))}
+            onConnect={(conn) => setEdges((es) => [...es, { id: `e-${Date.now()}`, ...conn }])}
+            nodeTypes={{ cat: CategoryNode }}
+            onDrop={onDrop}
+            contextMenu={(target, defaults) => {
+                if (target.kind === 'pane') {
+                    return [
+                        { type: 'label', label: 'Add node' },
+                        ...palette.map((p) => ({ label: p.label, onSelect: () => setNodes((ns) => [...ns, { id: `n-${Date.now()}`, type: 'cat', position: target.position, data: { label: p.label, category: catMap[p.label] || 'transform' } }]) })),
+                        { type: 'separator' },
+                        ...defaults,
+                    ];
+                }
+                if (target.kind === 'node') return [...nodeActions(target.node, setNodes), ...defaults];
+                return defaults;
+            }}
+            fitView
+            showMiniMap
+            showBackground
+            backgroundGap={24}
+        >
+            <NodePalette items={palette} />
+        </KGraphCanvas>
     );
 }

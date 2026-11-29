@@ -1,7 +1,7 @@
 {
   "name": "@quantumwake/kgraph",
-  "version": "0.3.1",
-  "description": "A lightweight, zero-dependency graph canvas for React. Drop-in replacement for ReactFlow with a minimal API surface.",
+  "version": "0.4.0",
+  "description": "A lightweight, zero-dependency graph canvas for React: floating & auto anchors, curved/straight/step edges with pivots, auto-layout and context menus. ReactFlow-style API.",
   "license": "MIT",
   "author": "QuantumWake",
   "repository": {
@@ -15,6 +15,8 @@
     "node-editor",
     "flow",
     "diagram",
+    "dag",
+    "auto-layout",
     "reactflow",
     "kgraph"
   ],
@@ -42,29 +44,34 @@
         "types": "./dist/ism/index.d.cts",
         "default": "./dist/ism/index.cjs"
       }
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "sideEffects": false,
+  "engines": {
+    "node": ">=20.19"
+  },
   "scripts": {
-    "build": "tsup",
-    "dev": "tsup --watch",
-    "lint": "tsc --noEmit",
-    "prepublishOnly": "npm run lint && npm run build",
-    "release": "npm run lint && npm run build && npm publish --access public",
-    "release:dry": "npm run lint && npm run build && npm publish --access public --dry-run",
-    "version:patch": "npm version patch && npm run release",
-    "version:minor": "npm version minor && npm run release",
-    "version:major": "npm version major && npm run release"
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "npm run typecheck && npm run lint && npm test && npm run build",
+    "prepublishOnly": "npm run check",
+    "pack:dry": "npm run check && npm pack --dry-run"
   },
   "peerDependencies": {
-    "react": ">=17.0.0",
-    "react-dom": ">=17.0.0",
-    "lucide-react": ">=0.4.0"
+    "react": ">=18.0.0",
+    "react-dom": ">=18.0.0",
+    "lucide-react": ">=0.400.0"
   },
   "peerDependenciesMeta": {
     "lucide-react": {
@@ -72,12 +79,19 @@
     }
   },
   "devDependencies": {
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "lucide-react": "^0.563.0",
-    "tsup": "^8.4.0",
-    "typescript": "^5.7.0"
+    "@eslint/js": "^10.0.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0",
+    "lucide-react": "^1.84.0",
+    "publint": "^0.3.25",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsdown": "^0.23.7",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
   }
 }

@@ -11,7 +11,7 @@ You: bump version → commit → push → create GitHub Release
   ↓
 GitHub Actions:
   1. validate   — checks git tag matches package.json version
-  2. build      — npm ci, lint, tsup build
+  2. build      — npm ci, npm run check (typecheck, lint, test, tsdown build)
   3. verify     — examples still compile against the new build
   4. publish    — npm publish --access public --provenance
   ↓
@@ -20,7 +20,7 @@ npm: @quantumwake/kgraph@x.y.z is live
 
 The publish workflow (`.github/workflows/publish.yml`) triggers on GitHub Release creation. It validates, builds, verifies, and publishes — with npm provenance for supply chain security.
 
-A separate CI workflow (`.github/workflows/ci.yml`) runs lint + build + examples on every push and PR to `main`.
+A separate CI workflow (`.github/workflows/ci.yml`) runs typecheck + lint + test + build + examples on every push and PR to `main`.
 
 ---
 
@@ -172,7 +172,7 @@ Go to **Actions** → **Publish to npm** — you'll see the pipeline:
 | Job | What it does |
 |---|---|
 | **Validate Release Tag** | Checks `v0.1.1` matches `package.json` version `0.1.1` |
-| **Build** | `npm ci` → `tsc --noEmit` → `tsup` |
+| **Build** | `npm ci` → `npm run check` (typecheck → lint → test → tsdown) |
 | **Verify Examples Build** | Downloads the built `dist/` → builds the examples app against it |
 | **Publish to npm** | `npm publish --access public --provenance` |
 
@@ -196,18 +196,18 @@ Configured in `package.json` → `"files"`:
 ```
 @quantumwake/kgraph@0.1.0
 ├── dist/
-│   ├── index.js          # ESM bundle (42KB)
-│   ├── index.cjs         # CJS bundle (43KB)
-│   ├── index.d.ts        # TypeScript declarations (ESM)
-│   ├── index.d.cts       # TypeScript declarations (CJS)
-│   ├── index.js.map      # Source map (ESM)
-│   └── index.cjs.map     # Source map (CJS)
+│   ├── index.js / index.cjs        # entry points (ESM / CJS)
+│   ├── index.d.ts / index.d.cts    # TypeScript declarations
+│   ├── src-*.js / src-*.cjs        # the shared core chunk (+ source maps)
+│   ├── types-*.d.ts / .d.cts       # shared declarations
+│   └── ism/                        # the opt-in @quantumwake/kgraph/ism addon
 ├── README.md
+├── CHANGELOG.md
 ├── LICENSE
 └── package.json
 ```
 
-Total package size: ~68KB. Everything else (source, examples, docs, workflows) is excluded.
+Everything else (source, tests, examples, docs, workflows) is excluded. `tsdown` runs publint on every build.
 
 To preview what gets published at any time:
 ```bash
@@ -225,11 +225,11 @@ Runs on every push to `main` and every PR.
 ```
 push/PR to main
   ↓
-[lint-and-build]
-  checkout → setup node 20 → npm ci → lint → build → upload dist/
+[check]
+  checkout → setup node 24 → npm ci → typecheck → lint → test → build → pack --dry-run → upload dist/
   ↓
-[examples] (needs lint-and-build)
-  checkout → download dist/ → npm ci → install examples → vite build
+[examples] (needs check)
+  checkout → download dist/ → npm ci → install examples → tsc → vite build
 ```
 
 Concurrency: cancels in-progress runs on the same branch (so rapid pushes don't pile up).
@@ -245,7 +245,7 @@ GitHub Release published
   check git tag matches package.json version
   ↓
 [build] (needs validate)
-  npm ci → lint → build → upload dist/
+  npm ci → npm run check → upload dist/
   ↓
 [verify-examples] (needs build)
   download dist/ → build examples
@@ -309,7 +309,7 @@ The examples app links to the library via `"@quantumwake/kgraph": "file:.."`. In
 If GitHub Actions is down:
 ```bash
 npm login
-npm run release              # lint → build → publish
+npm publish --access public  # prepublishOnly runs npm run check first
 ```
 
 This should be a last resort. Prefer the GitHub Release flow for auditability.
@@ -340,10 +340,12 @@ The workflow publishes as `latest` by default. To publish pre-releases under a d
 
 | Task | Command |
 |---|---|
+| Everything CI runs | `npm run check` |
 | Local build | `npm run build` |
-| Type-check | `npm run lint` |
-| Preview package | `npm pack --dry-run` |
-| Dry-run publish | `npm run release:dry` |
+| Type-check | `npm run typecheck` |
+| Lint | `npm run lint` |
+| Tests | `npm test` |
+| Preview package | `npm run pack:dry` |
 | Bump patch | `npm version patch` |
 | Bump minor | `npm version minor` |
 | Bump major | `npm version major` |

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import BasicGraph from '../BasicGraph';
 import CustomNodes from '../CustomNodes';
 import CustomEdges from '../CustomEdges';
@@ -8,11 +8,15 @@ import InteractiveCallbacks from '../InteractiveCallbacks';
 import CanvasOptions from '../CanvasOptions';
 import LargeGraph from '../LargeGraph';
 import MiniMapOptions from '../MiniMapOptions';
+import AnchorsAndPaths from '../AnchorsAndPaths';
+import AutoLayout from '../AutoLayout';
 
 const examples = [
     { id: 'basic', label: 'Basic Graph', component: BasicGraph },
     { id: 'custom-nodes', label: 'Custom Nodes', component: CustomNodes },
     { id: 'custom-edges', label: 'Custom Edges', component: CustomEdges },
+    { id: 'anchors-paths', label: 'Anchors & Paths', component: AnchorsAndPaths },
+    { id: 'auto-layout', label: 'Auto Layout', component: AutoLayout },
     { id: 'drag-drop', label: 'Drag & Drop', component: DragAndDrop },
     { id: 'viewport', label: 'Viewport Controls', component: ViewportControls },
     { id: 'callbacks', label: 'Interactive Callbacks', component: InteractiveCallbacks },
@@ -23,8 +27,6 @@ const examples = [
 
 function NavButton({ ex, active, onClick }: { ex: typeof examples[number]; active: boolean; onClick: () => void }) {
     const [hovered, setHovered] = useState(false);
-    const isHighlight = active || hovered;
-
     return (
         <button
             onClick={onClick}
@@ -50,7 +52,7 @@ function NavButton({ ex, active, onClick }: { ex: typeof examples[number]; activ
 }
 
 export default function App() {
-    const [active, setActive] = useState(examples[0].id);
+    const [active, setActive] = useState<typeof examples[number]['id']>(examples[0].id);
     const ActiveComponent = examples.find(e => e.id === active)!.component;
 
     return (

@@ -1,7 +1,7 @@
 /**
  * Canvas Options Example
  *
- * Runtime toggle of all canvas configuration options, with drag & drop and context menus.
+ * Runtime toggle of all canvas configuration options, with drag & drop and the built-in context menu.
  */
 import React, { useState, useCallback } from 'react';
 import {
@@ -10,9 +10,9 @@ import {
     applyNodeChanges,
     applyEdgeChanges,
 } from '@quantumwake/kgraph';
-import type { KGraphNode, KGraphEdge, KGraphConnection, NodeComponentProps } from '@quantumwake/kgraph';
+import type { KGraphNode, KGraphEdge, NodeComponentProps } from '@quantumwake/kgraph';
 import NodePalette from './src/NodePalette';
-import ContextMenu, { ContextMenuState } from './src/ContextMenu';
+import { nodeActions } from './src/menu';
 
 const SimpleNode: React.FC<NodeComponentProps> = ({ data, selected }) => (
     <div style={{
@@ -81,7 +81,6 @@ const initialEdges: KGraphEdge[] = [
 export default function CanvasOptions() {
     const [nodes, setNodes] = useState(initialNodes);
     const [edges, setEdges] = useState(initialEdges);
-    const [menu, setMenu] = useState<ContextMenuState | null>(null);
     const [options, setOptions] = useState<Options>({
         snapToGrid: true, showMiniMap: true, showBackground: true,
         panOnDrag: true, zoomOnScroll: true, nodesDraggable: true,
@@ -95,38 +94,30 @@ export default function CanvasOptions() {
     }, []);
 
     return (
-        <div style={{ width: '100%', height: '100%' }} onContextMenu={e => {
-            const wrapper = (e.target as HTMLElement).closest('.kgraph-node-wrapper');
-            e.preventDefault();
-            if (wrapper) {
-                const nodeId = wrapper.querySelector('[data-nodeid]')?.getAttribute('data-nodeid');
-                const node = nodes.find(n => n.id === nodeId);
-                if (node) setMenu({ x: e.clientX, y: e.clientY, title: node.data.label, items: [
-                    { label: 'Edit Label', icon: '✏️', action: () => { const name = prompt('Label:', node.data.label); if (name) setNodes(prev => prev.map(n => n.id === node.id ? { ...n, data: { ...n.data, label: name } } : n)); }},
-                    { label: 'Duplicate', icon: '📋', action: () => setNodes(prev => [...prev, { ...node, id: `n-${Date.now()}`, position: { x: node.position.x + 32, y: node.position.y + 32 }, selected: false }]) },
-                    { label: '', action: () => {}, separator: true },
-                    { label: 'Delete', icon: '🗑', danger: true, action: () => { setNodes(prev => prev.filter(n => n.id !== node.id)); setEdges(prev => prev.filter(ed => ed.source !== node.id && ed.target !== node.id)); }},
-                ]});
-            } else {
-                setMenu({ x: e.clientX, y: e.clientY, title: 'Add Node', items: [
-                    { label: 'Node', action: () => setNodes(prev => [...prev, { id: `n-${Date.now()}`, type: 'simple', position: { x: e.clientX - 200, y: e.clientY - 50 }, data: { label: `Node ${String.fromCharCode(65 + prev.length)}` } }]) },
-                ]});
-            }
-        }}>
-            <KGraphCanvas
-                nodes={nodes} edges={edges}
-                onNodesChange={(c) => setNodes(applyNodeChanges(c, nodes))}
-                onEdgesChange={(c) => setEdges(applyEdgeChanges(c, edges))}
-                onConnect={(conn: KGraphConnection) => setEdges(prev => [...prev, { id: `e-${Date.now()}`, ...conn }])}
-                nodeTypes={{ simple: SimpleNode }}
-                onDrop={onDrop}
-                fitView
-                {...options}
-            >
-                <NodePalette items={palette} />
-                <OptionsPanel options={options} onChange={setOptions} />
-            </KGraphCanvas>
-            <ContextMenu menu={menu} onClose={() => setMenu(null)} />
-        </div>
+        <KGraphCanvas
+            nodes={nodes} edges={edges}
+            onNodesChange={(c) => setNodes((ns) => applyNodeChanges(c, ns))}
+            onEdgesChange={(c) => setEdges((es) => applyEdgeChanges(c, es))}
+            onConnect={(conn) => setEdges((es) => [...es, { id: `e-${Date.now()}`, ...conn }])}
+            nodeTypes={{ simple: SimpleNode }}
+            onDrop={onDrop}
+            contextMenu={(target, defaults) => {
+                if (target.kind === 'pane') {
+                    return [
+                        { type: 'label', label: 'Add node' },
+                        { label: 'Node', onSelect: () => setNodes((ns) => [...ns, { id: `n-${Date.now()}`, type: 'simple', position: target.position, data: { label: `Node ${String.fromCharCode(65 + ns.length)}` } }]) },
+                        { type: 'separator' },
+                        ...defaults,
+                    ];
+                }
+                if (target.kind === 'node') return [...nodeActions(target.node, setNodes), ...defaults];
+                return defaults;
+            }}
+            fitView
+            {...options}
+        >
+            <NodePalette items={palette} />
+            <OptionsPanel options={options} onChange={setOptions} />
+        </KGraphCanvas>
     );
 }
