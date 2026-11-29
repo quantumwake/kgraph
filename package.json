@@ -1,7 +1,7 @@
 {
   "name": "@quantumwake/kgraph",
-  "version": "0.4.0",
-  "description": "A lightweight, zero-dependency graph canvas for React: floating & auto anchors, curved/straight/step edges with pivots, auto-layout and context menus. ReactFlow-style API.",
+  "version": "0.5.0",
+  "description": "A lightweight, zero-dependency graph canvas for React: floating & auto anchors, curved/straight/step edges with pivots, auto-layout, context menus, and an opt-in two-way Mermaid flowchart editor. ReactFlow-style API.",
   "license": "MIT",
   "author": "QuantumWake",
   "repository": {
@@ -18,6 +18,8 @@
     "dag",
     "auto-layout",
     "reactflow",
+    "mermaid",
+    "flowchart",
     "kgraph"
   ],
   "type": "module",
@@ -43,6 +45,16 @@
       "require": {
         "types": "./dist/ism/index.d.cts",
         "default": "./dist/ism/index.cjs"
+      }
+    },
+    "./mermaid": {
+      "import": {
+        "types": "./dist/mermaid/index.d.ts",
+        "default": "./dist/mermaid/index.js"
+      },
+      "require": {
+        "types": "./dist/mermaid/index.d.cts",
+        "default": "./dist/mermaid/index.cjs"
       }
     },
     "./package.json": "./package.json"

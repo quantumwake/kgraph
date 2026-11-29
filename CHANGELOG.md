@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.0
+
+### Added
+
+- **`@quantumwake/kgraph/mermaid`** — Mermaid flowcharts on the canvas, editable as text or visually, each view updating the other (`useMermaidDiagram`).
+  - A hand-written parser and serializer for the full flowchart grammar: every shape plus `@{ shape }`, all link kinds, ends and lengths, both label forms, chains, `&`, edge ids, nested and directed subgraphs.
+  - Unmodelled statements are kept verbatim. `classDef` / `class` / `style` are rendered.
+  - Errors carry their line and column.
+  - Layout (positions, edge paths, anchors, pivots) round-trips in a `%% @kgraph` comment.
+  - Subgraph-aware block layout, and curves that route around the nodes they would cross.
+- **Diagram Studio** example: shape palette, two-way sync, Mermaid preview, samples, `.mmd` export.
+- `node.style` (merged into the node wrapper); `organize({ ignore })`; the `fitView` prop accepts `FitViewOptions`.
+
+### Fixed
+
+- A node placed beyond the visible width wrapped its content to its narrowest possible width; the wrapper is now sized to its content.
+- Pressing inside a text field within a node no longer starts a node drag.
+
 ## 0.4.0
 
 Dynamic anchors, edge paths with pivots, auto-layout and context menus. The source was reorganised, the toolchain modernised, and a test suite added.
