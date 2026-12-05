@@ -1,10 +1,13 @@
-import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
     EdgeChange, FitViewOptions, HandleInfo, KGraphContextValue, KGraphEdge, KGraphNode,
-    KGraphTheme, KGraphViewport, NodeChange, OrganizeOptions, Rect, XY,
+    KGraphTheme, KGraphViewport, LayoutNode, MoveNodesOptions, NodeChange, OrganizeOptions, Rect, XY,
 } from '../types';
 import { nodeBox } from '../geometry/node';
 import { layoutGraph } from '../layout/layered';
+import { layoutCompound } from '../layout/compound';
+import { lerp, tween } from './tween';
+import { parentsFirst, withDescendants } from './hierarchy';
 import { ThemeContext, defaultTheme } from '../theme';
 import { createGeometryStore, type GeometryStore } from './store';
 import { useLatest } from './hooks';
@@ -57,6 +60,8 @@ interface KGraphProviderProps {
 }
 
 const ZOOM_STEP = 1.2;
+/** `organize({ animate: true })` glides for this long. */
+const ANIMATE_MS = 400;
 
 export const KGraphProvider: React.FC<KGraphProviderProps> = ({
     children,
@@ -74,6 +79,14 @@ export const KGraphProvider: React.FC<KGraphProviderProps> = ({
     const [store] = useState(createGeometryStore);
     const containerRef = useRef<HTMLDivElement>(null);
     const viewportRef = useLatest(viewport);
+    const graphRef = useLatest({ nodes, edges, onNodesChange, onEdgesChange });
+    // In-flight animations: a new one of the same kind replaces the old.
+    const cancelMoveRef = useRef<() => void>(() => {});
+    const cancelViewRef = useRef<() => void>(() => {});
+    useEffect(() => () => {
+        cancelMoveRef.current();
+        cancelViewRef.current();
+    }, []);
 
     const clampZoom = useCallback((z: number) => Math.min(Math.max(z, minZoom), maxZoom), [minZoom, maxZoom]);
 
@@ -116,7 +129,7 @@ export const KGraphProvider: React.FC<KGraphProviderProps> = ({
     }, [nodes, store]);
 
     // ── viewport ────────────────────────────────────────────────────────────
-    const fitBounds = useCallback((bounds: Rect, padding = 0.2, zoomCap = maxZoom) => {
+    const fitBounds = useCallback((bounds: Rect, padding = 0.2, zoomCap = maxZoom, duration = 0) => {
         const rect = containerRef.current?.getBoundingClientRect();
         if (!rect || rect.width === 0 || bounds.width <= 0 || bounds.height <= 0) return;
         const zoom = Math.min(
@@ -124,12 +137,17 @@ export const KGraphProvider: React.FC<KGraphProviderProps> = ({
             clampZoom((rect.height * (1 - padding * 2)) / bounds.height),
             Math.min(maxZoom, zoomCap),
         );
-        setViewport({
+        const to = {
             x: rect.width / 2 - (bounds.x + bounds.width / 2) * zoom,
             y: rect.height / 2 - (bounds.y + bounds.height / 2) * zoom,
             zoom,
-        });
-    }, [clampZoom, maxZoom]);
+        };
+        cancelViewRef.current();
+        const from = viewportRef.current;
+        cancelViewRef.current = tween(duration, (k) => setViewport(k === 1 ? to : {
+            x: lerp(from.x, to.x, k), y: lerp(from.y, to.y, k), zoom: lerp(from.zoom, to.zoom, k),
+        }));
+    }, [clampZoom, maxZoom, viewportRef]);
 
     // Frames the whole graph, or just `options.nodes`; `maxZoom` keeps a small subset legible.
     const fitView = useCallback((options?: FitViewOptions) => {
@@ -144,7 +162,7 @@ export const KGraphProvider: React.FC<KGraphProviderProps> = ({
             maxX = Math.max(maxX, r.x + r.width);
             maxY = Math.max(maxY, r.y + r.height);
         }
-        fitBounds({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, options?.padding, options?.maxZoom);
+        fitBounds({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, options?.padding, options?.maxZoom, options?.duration);
     }, [nodes, rectOf, fitBounds]);
 
     // Zoom about the container's centre.
@@ -162,39 +180,100 @@ export const KGraphProvider: React.FC<KGraphProviderProps> = ({
     const zoomIn = useCallback(() => zoomTo(viewportRef.current.zoom * ZOOM_STEP), [zoomTo, viewportRef]);
     const zoomOut = useCallback(() => zoomTo(viewportRef.current.zoom / ZOOM_STEP), [zoomTo, viewportRef]);
 
+    // ── motion ──────────────────────────────────────────────────────────────
+    const moveNodes = useCallback((positions: Record<string, XY>, options: MoveNodesOptions = {}) => {
+        cancelMoveRef.current();
+        const { nodes: ns, edges: es } = graphRef.current;
+        const from = new Map(ns.map((n) => [n.id, n.position]));
+        const ids = Object.keys(positions).filter((id) => from.has(id));
+        const at = (k: number, dragging: boolean): NodeChange[] => ids.map((id) => {
+            const a = from.get(id)!;
+            const b = positions[id];
+            return { type: 'position', id, position: k === 1 ? b : { x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k) }, dragging };
+        });
+
+        // Pivots glide too when the count matches; otherwise they go at the start and come back at the end.
+        const wanted = options.waypoints ?? {};
+        const pivots = es.filter((e) => e.id in wanted).map((e) => ({ id: e.id, a: e.waypoints, b: wanted[e.id] }));
+        const glides = pivots.filter((p) => p.a?.length && p.a.length === p.b?.length);
+        const jumps = pivots.filter((p) => !glides.includes(p));
+        const edgesAt = (list: typeof pivots, k: number): EdgeChange[] => list.map((p) => ({
+            type: 'update', id: p.id,
+            patch: { waypoints: k === 1 || !p.a || !p.b ? p.b : p.b.map((q, i) => ({ x: lerp(p.a![i].x, q.x, k), y: lerp(p.a![i].y, q.y, k) })) },
+        }));
+
+        const duration = options.duration ?? 0;
+        if (duration > 0 && jumps.some((p) => p.a?.length)) {
+            graphRef.current.onEdgesChange?.(jumps.filter((p) => p.a?.length).map((p) => ({ type: 'update', id: p.id, patch: { waypoints: undefined } })));
+        }
+        cancelMoveRef.current = tween(duration, (k) => {
+            const g = graphRef.current;
+            if (ids.length) g.onNodesChange?.(at(k, k < 1));
+            const edgeChanges = k === 1 ? edgesAt(pivots, 1) : edgesAt(glides, k);
+            if (edgeChanges.length) g.onEdgesChange?.(edgeChanges);
+        });
+    }, [graphRef]);
+
     // ── layout ──────────────────────────────────────────────────────────────
     const organize = useCallback((options?: OrganizeOptions) => {
-        const opts = { ...layoutOptions, ...options };
-        const visible = nodes.filter((n) => !n.hidden && !opts.ignore?.(n));
+        const { fitView: frame, ignore, layout, animate, ...opts } = { ...layoutOptions, ...options };
+        const visible = nodes.filter((n) => !n.hidden && !ignore?.(n));
         if (visible.length === 0) return;
-        const sized = visible.map((n) => {
+        const ids = new Set(visible.map((n) => n.id));
+        const sized: LayoutNode[] = visible.map((n) => {
             const r = rectOf(n);
-            return { id: n.id, width: r.width, height: r.height };
+            return { id: n.id, width: r.width, height: r.height, parentId: n.parentId && ids.has(n.parentId) ? n.parentId : undefined };
         });
-        const layout = layoutGraph(sized, edges.filter((e) => !e.hidden), opts);
+        const links = edges.filter((e) => !e.hidden && ids.has(e.source) && ids.has(e.target));
+        // Nested nodes lay out block by block, with whichever algorithm.
+        const result = sized.some((n) => n.parentId)
+            ? layoutCompound(sized, links, { ...opts, layout: layout ?? layoutGraph })
+            : (layout ?? layoutGraph)(sized, links, opts);
 
-        onNodesChange?.(visible.map((n) => ({ type: 'position', id: n.id, position: layout.positions[n.id], dragging: false })));
-        // Old pivots are meaningless once the nodes have moved: replace or clear them.
-        const edgeChanges: EdgeChange[] = edges
-            .filter((e) => layout.waypoints[e.id] || e.waypoints?.length)
-            .map((e) => ({ type: 'update', id: e.id, patch: { waypoints: layout.waypoints[e.id] } }));
-        if (edgeChanges.length) onEdgesChange?.(edgeChanges);
-
-        if (opts.fitView !== false) {
-            const o = opts.origin ?? { x: 0, y: 0 };
-            fitBounds({ x: o.x, y: o.y, width: layout.width, height: layout.height });
+        if (result.sizes && Object.keys(result.sizes).length) {
+            onNodesChange?.(Object.entries(result.sizes).map(([id, dimensions]) => ({ type: 'dimensions', id, dimensions })));
         }
-    }, [nodes, edges, layoutOptions, rectOf, onNodesChange, onEdgesChange, fitBounds]);
+        // Old pivots are meaningless once the nodes have moved: replace or clear them.
+        const waypoints: Record<string, XY[] | undefined> = {};
+        for (const e of edges) if (result.waypoints[e.id] || e.waypoints?.length) waypoints[e.id] = result.waypoints[e.id];
+        // Hidden descendants (a collapsed group's members) travel with their nearest laid-out ancestor.
+        const positions = { ...result.positions };
+        if (nodes.some((n) => n.hidden && n.parentId)) {
+            for (const n of parentsFirst(visible)) {
+                const p = result.positions[n.id];
+                if (!p) continue;
+                for (const d of withDescendants([n], nodes)) {
+                    if (d.hidden) positions[d.id] = { x: d.position.x + p.x - n.position.x, y: d.position.y + p.y - n.position.y };
+                }
+            }
+        }
+        const duration = animate === true ? ANIMATE_MS : typeof animate === 'number' ? animate : 0;
+        moveNodes(positions, { duration, waypoints });
+
+        if (frame !== false) {
+            // The result's own extent: a layout need not start at the origin.
+            const rects = visible.map((n) => {
+                const p = result.positions[n.id] ?? n.position;
+                const size = result.sizes?.[n.id] ?? rectOf(n);
+                return { x: p.x, y: p.y, width: size.width, height: size.height };
+            });
+            const minX = Math.min(...rects.map((r) => r.x));
+            const minY = Math.min(...rects.map((r) => r.y));
+            const maxX = Math.max(...rects.map((r) => r.x + r.width));
+            const maxY = Math.max(...rects.map((r) => r.y + r.height));
+            fitBounds({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, undefined, undefined, duration);
+        }
+    }, [nodes, edges, layoutOptions, rectOf, onNodesChange, moveNodes, fitBounds]);
 
     // ── values ──────────────────────────────────────────────────────────────
     const internals = useMemo<CanvasInternals>(() => ({ store, viewportRef, screenToCanvas }), [store, viewportRef, screenToCanvas]);
 
     const value = useMemo<KGraphContextValue>(() => ({
         viewport, setViewport, screenToCanvasPosition: screenToCanvas, canvasToScreenPosition,
-        fitView, zoomIn, zoomOut, zoomTo, organize,
+        fitView, zoomIn, zoomOut, zoomTo, organize, moveNodes,
         getNodeRect, getHandlePosition, getAllHandles,
         containerRef, nodes, edges,
-    }), [viewport, screenToCanvas, canvasToScreenPosition, fitView, zoomIn, zoomOut, zoomTo, organize,
+    }), [viewport, screenToCanvas, canvasToScreenPosition, fitView, zoomIn, zoomOut, zoomTo, organize, moveNodes,
         getNodeRect, getHandlePosition, getAllHandles, nodes, edges]);
 
     const mergedTheme = useMemo(() => (theme ? { ...defaultTheme, ...theme } : defaultTheme), [theme]);

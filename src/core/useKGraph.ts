@@ -16,6 +16,7 @@ export function useKGraph() {
         zoomOut: ctx.zoomOut,
         zoomTo: ctx.zoomTo,
         organize: ctx.organize,
+        moveNodes: ctx.moveNodes,
         getNodeRect: ctx.getNodeRect,
         getViewport: () => viewport,
         setViewport: ctx.setViewport,

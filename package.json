@@ -1,6 +1,6 @@
 {
   "name": "@quantumwake/kgraph",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "A lightweight, zero-dependency graph canvas for React: floating & auto anchors, curved/straight/step edges with pivots, auto-layout, context menus, and an opt-in two-way Mermaid flowchart editor. ReactFlow-style API.",
   "license": "MIT",
   "author": "QuantumWake",

@@ -148,6 +148,18 @@ const { positions, waypoints, width, height } = layoutGraph(
 
 Pair it with `defaultEdgeOptions={{ anchor: 'auto' }}` and edges pick the sides that face along the flow.
 
+### Animated, nested and pluggable
+
+```tsx
+organize({ animate: true });                       // glide nodes, pivots and the viewport (400ms; or pass ms)
+organize({ layout: myLayout, animate: 600 });      // any LayoutFunction(nodes, edges, options) → positions
+moveNodes({ a: { x: 0, y: 0 } }, { duration: 300 }); // move nodes yourself, eased, through onNodesChange
+fitView({ nodes: ['a'], duration: 500 });          // glide the viewport
+```
+
+- **Nested nodes.** Give a node a `parentId` and it is dragged with its parent, painted above it, and laid out inside it: `organize()` switches to `layoutCompound`. That lays out each parent's children as a block, sizes the parent to fit (a `dimensions` change, which node components receive as `width` / `height` props), and lifts edges so a link into a group pulls the whole group. Positions stay absolute. Members of a hidden (collapsed) group travel with it.
+- **Pluggable layouts.** `layout` takes any `LayoutFunction`, and nested graphs still nest. [`@quantumwake/kgraph-extended`](https://github.com/quantumwake/kgraph-extended) ships force, radial, tree, circle, concentric and grid layouts.
+
 ## Context menu
 
 ```tsx
@@ -283,10 +295,11 @@ Inside any child of `<KGraphCanvas>` (toolbars, custom nodes, custom edges):
 
 ```ts
 const {
-  fitView,                // (options?: { padding, nodes, maxZoom }) => void
+  fitView,                // (options?: { padding, nodes, maxZoom, duration }) => void
   zoomIn, zoomOut,        // () => void
   zoomTo,                 // (level) => void
-  organize,               // (options?: OrganizeOptions) => void
+  organize,               // (options?: OrganizeOptions) => void   (layout, animate, direction, …)
+  moveNodes,              // (positions, { duration?, waypoints? }) => void
   getNodeRect,            // (id) => { x, y, width, height } | undefined   (measured)
   getViewport,            // () => { x, y, zoom }
   setViewport,            // (viewport | updater) => void
@@ -310,11 +323,12 @@ The full context: everything above plus `viewport`, `containerRef`, `getHandlePo
 | `isValidConnection` | `(connection) => boolean` | — | Veto a connection |
 | `onNodeClick` / `onEdgeClick` / `onPaneClick` | `(event, item?) => void` | — | Clicks (not fired after a drag) |
 | `onNodeContextMenu` / `onEdgeContextMenu` / `onPaneContextMenu` | `(event, item?) => void` | — | Right-clicks; `preventDefault()` to own the menu |
+| `onNodeMouseEnter` / `onNodeMouseLeave` / `onEdgeMouseEnter` / `onEdgeMouseLeave` | `(event, item) => void` | — | Hover, for focus and tooltips |
 | `onDrop` / `onDragOver` | `(event, position?) => void` | — | External drag & drop, canvas coordinates |
 | `nodeTypes` / `edgeTypes` | `Record<string, Component>` | `{}` | Custom components |
 | `defaultEdgeOptions` | `{ type?, anchor?, path?, animated? }` | — | Defaults for edges that don't set them |
 | `contextMenu` | `boolean \| (target, defaults) => items` | `false` | Built-in right-click menu |
-| `layoutOptions` | `LayoutOptions` | — | Defaults for `organize()` |
+| `layoutOptions` | `OrganizeOptions` | — | Defaults for `organize()` (incl. `layout`, `animate`) |
 | `waypointsEditable` | `boolean` | `true` | Drag / add / remove pivots |
 | `theme` | `Partial<KGraphTheme>` | `defaultTheme` | Colours and font |
 | `snapToGrid` / `snapGrid` | `boolean` / `[number, number]` | `true` / `[16, 16]` | Snap drags and pivots |

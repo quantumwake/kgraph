@@ -42,6 +42,10 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
     onNodeClick,
     onEdgeClick,
     onPaneClick,
+    onNodeMouseEnter,
+    onNodeMouseLeave,
+    onEdgeMouseEnter,
+    onEdgeMouseLeave,
     onNodeContextMenu,
     onEdgeContextMenu,
     onPaneContextMenu,
@@ -84,6 +88,10 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
     const latestRef = useLatest<CanvasState & {
         ctx: typeof ctx;
         onEdgeClick: typeof onEdgeClick;
+        onNodeMouseEnter: typeof onNodeMouseEnter;
+        onNodeMouseLeave: typeof onNodeMouseLeave;
+        onEdgeMouseEnter: typeof onEdgeMouseEnter;
+        onEdgeMouseLeave: typeof onEdgeMouseLeave;
         onNodeContextMenu: typeof onNodeContextMenu;
         onEdgeContextMenu: typeof onEdgeContextMenu;
         onPaneContextMenu: typeof onPaneContextMenu;
@@ -96,7 +104,7 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
         maxZoom: number;
     }>({
         nodes, edges, onNodesChange, onEdgesChange, onConnect, isValidConnection, onNodeClick, onPaneClick,
-        onEdgeClick, onNodeContextMenu, onEdgeContextMenu, onPaneContextMenu, contextMenu, defaultEdgeOptions,
+        onEdgeClick, onNodeMouseEnter, onNodeMouseLeave, onEdgeMouseEnter, onEdgeMouseLeave, onNodeContextMenu, onEdgeContextMenu, onPaneContextMenu, contextMenu, defaultEdgeOptions,
         selectable: elementsSelectable,
         draggable: nodesDraggable,
         connectable: nodesConnectable,
@@ -199,6 +207,8 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
             e.stopPropagation();
             addWaypoint(edge, internals.screenToCanvas(e.clientX, e.clientY));
         },
+        onMouseEnter: (e, edge) => latestRef.current.onEdgeMouseEnter?.(e, edge),
+        onMouseLeave: (e, edge) => latestRef.current.onEdgeMouseLeave?.(e, edge),
         onWaypointMouseDown,
         onWaypointDoubleClick: (e, edge, index) => {
             e.stopPropagation();
@@ -209,6 +219,8 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
     const nodeEvents = useMemo<NodeEvents>(() => ({
         onMouseDown: nodeGestures.onMouseDown,
         onClick: nodeGestures.onClick,
+        onMouseEnter: (e, node) => latestRef.current.onNodeMouseEnter?.(e, node),
+        onMouseLeave: (e, node) => latestRef.current.onNodeMouseLeave?.(e, node),
         onDimensions: (node, width, height) => {
             latestRef.current.onNodesChange?.([{ type: 'dimensions', id: node.id, dimensions: { width, height } }]);
         },

@@ -6,11 +6,14 @@ import { useCanvasInternals } from '../core/KGraphProvider';
 import { useIsomorphicLayoutEffect, useLatest } from '../core/hooks';
 import { useKGraphTheme } from '../theme';
 import { NodeIdContext } from './NodeContext';
+import { parentsFirst } from '../core/hierarchy';
 
 /** Canvas callbacks for a node — stable for the canvas's lifetime. */
 export interface NodeEvents {
     onMouseDown: (event: React.MouseEvent, node: KGraphNode) => void;
     onClick: (event: React.MouseEvent, node: KGraphNode) => void;
+    onMouseEnter: (event: React.MouseEvent, node: KGraphNode) => void;
+    onMouseLeave: (event: React.MouseEvent, node: KGraphNode) => void;
     onDimensions: (node: KGraphNode, width: number, height: number) => void;
 }
 
@@ -115,9 +118,11 @@ const NodeWrapper = memo(function NodeWrapper({ node, component: Component, drag
             }}
             onMouseDown={(e) => events.onMouseDown(e, node)}
             onClick={(e) => events.onClick(e, node)}
+            onMouseEnter={(e) => events.onMouseEnter(e, node)}
+            onMouseLeave={(e) => events.onMouseLeave(e, node)}
         >
             <NodeIdContext.Provider value={node.id}>
-                <Component id={node.id} data={node.data} selected={!!node.selected} type={node.type} />
+                <Component id={node.id} data={node.data} selected={!!node.selected} type={node.type} width={node.width} height={node.height} />
             </NodeIdContext.Provider>
         </div>
     );
@@ -130,10 +135,10 @@ interface NodeRendererProps {
     events: NodeEvents;
 }
 
-/** Every visible node, wrapped, measured and wired to the canvas. */
+/** Every visible node, wrapped, measured and wired to the canvas — parents painted under their children. */
 const NodeRenderer: React.FC<NodeRendererProps> = ({ nodes, nodeTypes, draggable, events }) => (
     <>
-        {nodes.map((node) => node.hidden ? null : (
+        {parentsFirst(nodes).map((node) => node.hidden ? null : (
             <NodeWrapper
                 key={node.id}
                 node={node}

@@ -3,6 +3,7 @@ import type { KGraphCanvasProps, KGraphEdge, KGraphNode, KGraphViewport, NodeCha
 import type { Anchor } from '../geometry/anchors';
 import { nodeBox } from '../geometry/node';
 import { moveWaypoint, snapPoint } from '../geometry/waypoints';
+import { withDescendants } from './hierarchy';
 import type { CanvasInternals } from './KGraphProvider';
 import type { Selection } from './selection';
 
@@ -91,8 +92,8 @@ export function useNodeGestures(latestRef: Latest, internals: CanvasInternals, s
             e.stopPropagation();
             e.preventDefault();
 
-            // Dragging a selected node moves the whole selection.
-            const group = node.selected && !additive ? s.nodes.filter((n) => n.selected) : [node];
+            // Dragging a selected node moves the whole selection; children ride along with their parents.
+            const group = withDescendants(node.selected && !additive ? s.nodes.filter((n) => n.selected) : [node], s.nodes);
             const start = { x: e.clientX, y: e.clientY };
             let last: NodeChange[] = [];
 
