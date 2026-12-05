@@ -3,7 +3,7 @@ import { Handle } from '../index';
 import type { NodeComponentProps, HandleType, HandlePosition } from '../types';
 import { Database, Cpu, Shuffle, FunctionSquare, Plug, Minus, Plus, type LucideIcon } from 'lucide-react';
 
-// Footprint matches the Alethic ISM studio so published/exported layouts align.
+// Fixed card footprint, so published/exported layouts line up with the editor.
 export const NODE_WIDTH = 208;
 export const NODE_HEIGHT = 120;
 export const NODE_COLLAPSED = 44;
@@ -111,7 +111,7 @@ function IconButton({ title, onClick, style, children }: { title: string; onClic
 }
 
 /**
- * StudioNode — read-only kgraph node card in the Alethic ISM studio aesthetic
+ * StudioNode — read-only kgraph node card in the studio aesthetic
  * (gradient tinted by type, neon accent header, glowing border when selected).
  * Display fields come from node.data (StudioNodeData). Inline styles only.
  */
