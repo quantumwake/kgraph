@@ -1,4 +1,4 @@
-import type { LayoutOptions, XY } from '../types';
+import type { GraphLayout, LayoutEdge, LayoutNode, LayoutOptions, XY } from '../types';
 
 /**
  * layered — a dependency-free layered (Sugiyama-style) layout for directed graphs.
@@ -16,26 +16,7 @@ import type { LayoutOptions, XY } from '../types';
  * into a grid at the end. The result is plain data — `organize()` turns it
  * into node position changes and edge waypoints.
  */
-export interface LayoutNode {
-    id: string;
-    width: number;
-    height: number;
-}
-
-export interface LayoutEdge {
-    id: string;
-    source: string;
-    target: string;
-}
-
-export interface GraphLayout {
-    /** Top-left of every node. */
-    positions: Record<string, XY>;
-    /** Pivots for edges spanning several layers (empty when `routeEdges` is false). */
-    waypoints: Record<string, XY[]>;
-    width: number;
-    height: number;
-}
+export type { LayoutNode, LayoutEdge, GraphLayout } from '../types';
 
 interface Vertex {
     id: string;

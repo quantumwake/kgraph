@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.0
+
+Hooks for bigger graphs. These are what [`@quantumwake/kgraph-extended`](https://github.com/quantumwake/kgraph-extended) builds on: Terraform and DOT import, collapsible groups, more layouts, and animation.
+
+### Added
+
+- **Nested nodes** — `node.parentId`. A child is dragged with its parent and painted above it. `organize()` lays it out inside the parent via the new `layoutCompound`, which arranges children block by block, sizes the parents and lifts edges to the right level. Positions stay absolute.
+- **Pluggable layouts** — `organize({ layout })` takes any `LayoutFunction`, and nested graphs still nest. The layout types (`LayoutNode`, `LayoutEdge`, `GraphLayout`, `LayoutFunction`) are exported from the root.
+- **Animation**
+  - `organize({ animate: true | ms })` glides nodes, their pivots and the viewport into place.
+  - `moveNodes(positions, { duration })` on `useKGraph()` moves nodes with easing.
+  - `fitView({ duration })` glides the viewport.
+  - `tween()` and `easeInOutCubic()` are exported.
+- **Hover events** — `onNodeMouseEnter` / `onNodeMouseLeave` / `onEdgeMouseEnter` / `onEdgeMouseLeave`.
+- Node components receive the node's `width` / `height` as props, so a layout-sized parent can draw its frame.
+
+
 ## 0.5.0
 
 ### Added

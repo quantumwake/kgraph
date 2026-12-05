@@ -75,7 +75,14 @@ export interface KGraphNode {
     /** Size reported by the canvas (via a `dimensions` change) or set by the host. */
     width?: number;
     height?: number;
+    /** @deprecated Unused by the canvas; use `parentId`. */
     group?: string;
+    /**
+     * The node this one sits inside. A child is dragged along with its
+     * parent, drawn above it, and laid out inside it by `organize()`.
+     * Positions stay absolute (canvas coordinates), never parent-relative.
+     */
+    parentId?: string;
     /** Merged into the node's wrapper (e.g. `zIndex`, `pointerEvents: 'none'`). */
     style?: React.CSSProperties;
 }
@@ -146,6 +153,8 @@ export interface FitViewOptions {
     nodes?: string[];
     /** Cap the resulting zoom (default: the canvas maxZoom). */
     maxZoom?: number;
+    /** Glide to the new viewport over this many milliseconds (default 0: jump). */
+    duration?: number;
 }
 
 // ============================================================================
@@ -175,11 +184,58 @@ export interface LayoutOptions {
     routeEdges?: boolean;
 }
 
+/** A node as a layout sees it: its id, its measured size, and the node it sits in. */
+export interface LayoutNode {
+    id: string;
+    width: number;
+    height: number;
+    /** Set for children of a compound node (see `KGraphNode.parentId`). */
+    parentId?: string;
+}
+
+export interface LayoutEdge {
+    id: string;
+    source: string;
+    target: string;
+}
+
+export interface GraphLayout {
+    /** Top-left of every node. */
+    positions: Record<string, XY>;
+    /** Pivots for edges that need them (an edge left out keeps no pivots). */
+    waypoints: Record<string, XY[]>;
+    /** New sizes, for nodes whose size the layout decides (compound parents). */
+    sizes?: Record<string, { width: number; height: number }>;
+    width: number;
+    height: number;
+}
+
+/**
+ * Any layout algorithm: sized nodes and edges in, positions out. The
+ * built-in is `layoutGraph` (layered, compound-aware via `layoutCompound`);
+ * `@quantumwake/kgraph-extended` adds force, radial, tree, circle and grid.
+ */
+export type LayoutFunction<O extends LayoutOptions = LayoutOptions> =
+    (nodes: LayoutNode[], edges: LayoutEdge[], options: O) => GraphLayout;
+
 export interface OrganizeOptions extends LayoutOptions {
     /** Frame the result afterwards (default true). */
     fitView?: boolean;
     /** Leave these nodes out of the layout (e.g. frames whose position is derived). */
     ignore?: (node: KGraphNode) => boolean;
+    /** The algorithm (default: layered, compound-aware when any node has a `parentId`). */
+    layout?: LayoutFunction<any>;
+    /** Glide nodes (and the viewport) to the result: `true` for 400ms, or a duration in ms. */
+    animate?: boolean | number;
+    /** Extra options for a custom `layout`. */
+    [option: string]: unknown;
+}
+
+export interface MoveNodesOptions {
+    /** Glide over this many milliseconds (default 0: jump). */
+    duration?: number;
+    /** Edge pivots to set when the move ends (`undefined` clears an edge's). */
+    waypoints?: Record<string, XY[] | undefined>;
 }
 
 // ============================================================================
@@ -191,6 +247,9 @@ export interface NodeComponentProps {
     data: Record<string, any>;
     selected: boolean;
     type: string;
+    /** The node's `width` / `height`, when set — a layout may size compound parents. */
+    width?: number;
+    height?: number;
 }
 
 export interface EdgeComponentProps {
@@ -271,6 +330,11 @@ export interface KGraphCanvasProps {
     onNodeClick?: (event: React.MouseEvent, node: KGraphNode) => void;
     onEdgeClick?: (event: React.MouseEvent, edge: KGraphEdge) => void;
     onPaneClick?: (event: React.MouseEvent) => void;
+    /** Pointer enters / leaves a node or an edge — for hover focus, tooltips, highlighting. */
+    onNodeMouseEnter?: (event: React.MouseEvent, node: KGraphNode) => void;
+    onNodeMouseLeave?: (event: React.MouseEvent, node: KGraphNode) => void;
+    onEdgeMouseEnter?: (event: React.MouseEvent, edge: KGraphEdge) => void;
+    onEdgeMouseLeave?: (event: React.MouseEvent, edge: KGraphEdge) => void;
     /** Call `event.preventDefault()` to suppress the built-in menu for this target. */
     onNodeContextMenu?: (event: React.MouseEvent, node: KGraphNode) => void;
     onEdgeContextMenu?: (event: React.MouseEvent, edge: KGraphEdge) => void;
@@ -374,6 +438,11 @@ export interface KGraphContextValue {
     zoomTo: (level: number) => void;
     /** Lay the graph out (layered DAG) and apply it through `onNodesChange` / `onEdgesChange`. */
     organize: (options?: OrganizeOptions) => void;
+    /**
+     * Move nodes to new positions through `onNodesChange` — at once, or
+     * gliding over `duration` ms. A new move cancels one in flight.
+     */
+    moveNodes: (positions: Record<string, XY>, options?: MoveNodesOptions) => void;
     /** A node's rect in canvas coordinates, using its measured size. */
     getNodeRect: (nodeId: string) => Rect | undefined;
     getHandlePosition: (nodeId: string, handleId: string) => HandleInfo | undefined;

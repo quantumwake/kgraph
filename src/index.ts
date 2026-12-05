@@ -31,7 +31,9 @@ export { nodeRects } from './geometry/node';
 
 // ── Layout ──────────────────────────────────────────────────────────────────
 export { layoutGraph } from './layout/layered';
-export type { GraphLayout, LayoutNode, LayoutEdge } from './layout/layered';
+export { layoutCompound } from './layout/compound';
+export type { CompoundOptions } from './layout/compound';
+export { tween, easeInOutCubic } from './core/tween';
 export { layoutBands } from './layout/bands';
 export type { BandItem, BandSpec, BandLayout, BandLayoutOptions, PlacedBand } from './layout/bands';
 export { usePersistedPositions, applyPositions, loadPositions, savePositions } from './layout/positions';
@@ -68,7 +70,12 @@ export type {
     EdgePathType,
     LayoutDirection,
     LayoutOptions,
+    LayoutNode,
+    LayoutEdge,
+    LayoutFunction,
+    GraphLayout,
     OrganizeOptions,
+    MoveNodesOptions,
     ContextMenuItem,
     ContextMenuTarget,
     ContextMenuBuilder,

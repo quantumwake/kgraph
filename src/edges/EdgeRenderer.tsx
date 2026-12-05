@@ -9,6 +9,8 @@ import DefaultEdge from './DefaultEdge';
 /** Canvas callbacks for edges — stable for the canvas's lifetime. */
 export interface EdgeEvents {
     onClick: (event: React.MouseEvent, edge: KGraphEdge) => void;
+    onMouseEnter: (event: React.MouseEvent, edge: KGraphEdge) => void;
+    onMouseLeave: (event: React.MouseEvent, edge: KGraphEdge) => void;
     onDoubleClick: (event: React.MouseEvent, edge: KGraphEdge, ends: EdgeEnds) => void;
     onWaypointMouseDown: (event: React.MouseEvent, edge: KGraphEdge, index: number) => void;
     onWaypointDoubleClick: (event: React.MouseEvent, edge: KGraphEdge, index: number) => void;
@@ -82,6 +84,8 @@ const EdgeRenderer = memo(function EdgeRenderer({
                         data-kgraph-edge={edge.id}
                         onClick={(e) => events.onClick(e, edge)}
                         onDoubleClick={(e) => events.onDoubleClick(e, edge, ends)}
+                        onMouseEnter={(e) => events.onMouseEnter(e, edge)}
+                        onMouseLeave={(e) => events.onMouseLeave(e, edge)}
                     >
                         <Component
                             id={edge.id}
