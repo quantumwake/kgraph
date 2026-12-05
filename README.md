@@ -1,10 +1,42 @@
-# @quantumwake/kgraph
+<div align="center">
 
-A lightweight, zero-dependency React graph canvas. Build node-based editors, pipelines, and diagrams with a familiar ReactFlow-style API — no Zustand, no d3, no CSS imports.
+<img src="https://raw.githubusercontent.com/quantumwake/kgraph/main/docs/logo.svg" width="88" alt="kgraph logo" />
 
-Edges attach to a fixed handle, the best-facing handle, or anywhere on a node's outline; they draw as curves, straight lines, or orthogonal steps, through as many pivots as you give them. A layered auto-layout and a built-in context menu come in the box.
+# kgraph
 
-![kgraph example](example1.png)
+**A zero-dependency graph canvas for React.** Node editors, pipelines, flowcharts and diagrams with a ReactFlow-style API. No Zustand, no d3, no CSS imports.
+
+[![npm](https://img.shields.io/npm/v/@quantumwake/kgraph?style=flat&color=7c3aed)](https://www.npmjs.com/package/@quantumwake/kgraph)
+[![downloads](https://img.shields.io/npm/dm/@quantumwake/kgraph?style=flat)](https://www.npmjs.com/package/@quantumwake/kgraph)
+[![CI](https://github.com/quantumwake/kgraph/actions/workflows/ci.yml/badge.svg)](https://github.com/quantumwake/kgraph/actions/workflows/ci.yml)
+[![coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/quantumwake/kgraph/badges/coverage.json&style=flat)](https://github.com/quantumwake/kgraph/actions/workflows/ci.yml)
+[![bundle size](https://img.shields.io/bundlephobia/minzip/@quantumwake/kgraph?style=flat&label=min%2Bgzip)](https://bundlephobia.com/package/@quantumwake/kgraph)
+[![dependencies](https://img.shields.io/badge/dependencies-0-brightgreen?style=flat)](./package.json)
+[![types](https://img.shields.io/badge/types-TypeScript-3178c6?style=flat&logo=typescript&logoColor=white)](./src/types.ts)
+[![react](https://img.shields.io/badge/react-%E2%89%A518-61dafb?style=flat&logo=react&logoColor=white)](https://react.dev)
+[![license](https://img.shields.io/npm/l/@quantumwake/kgraph?style=flat)](./LICENSE)
+[![GitHub](https://img.shields.io/github/stars/quantumwake/kgraph?style=flat&logo=github&label=GitHub)](https://github.com/quantumwake/kgraph)
+
+[**Live examples**](https://quantumwake.github.io/kgraph/) · [Quick start](#quick-start) · [API](#props) · [Examples](#examples) · [For AI agents](#for-ai-coding-agents) · [Changelog](./CHANGELOG.md)
+
+<img src="https://raw.githubusercontent.com/quantumwake/kgraph/main/docs/screenshots/diagram-studio.png" alt="Diagram Studio: a Mermaid flowchart edited on the kgraph canvas, with the source updating beside it" width="100%" />
+
+<sub>The <b>Diagram Studio</b> example: a Mermaid flowchart edited as a drawing, with the text kept in sync.</sub>
+
+</div>
+
+Edges attach to a fixed handle, the best-facing handle, or anywhere on a node's outline; they draw as curves, straight lines, or orthogonal steps, through as many pivots as you give them. A layered auto-layout, nested groups, animated re-layout and a built-in context menu come in the box.
+
+<table>
+<tr>
+<td width="50%"><img src="https://raw.githubusercontent.com/quantumwake/kgraph/main/docs/screenshots/custom-nodes.png" alt="Custom node types with typed handles" /><br/><sub><b>Custom nodes</b>: your components, with handles where you put them</sub></td>
+<td width="50%"><img src="https://raw.githubusercontent.com/quantumwake/kgraph/main/docs/screenshots/anchors-paths.png" alt="Anchors and paths demo" /><br/><sub><b>Anchors &amp; paths</b>: fixed, auto or floating ends; bezier, straight, step</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="https://raw.githubusercontent.com/quantumwake/kgraph/main/docs/screenshots/custom-edges.png" alt="Labelled, animated and dashed custom edges" /><br/><sub><b>Custom edges</b>: labelled, animated, styled</sub></td>
+<td width="50%"><img src="https://raw.githubusercontent.com/quantumwake/kgraph/main/docs/screenshots/ext-terraform.png" alt="Terraform module graph rendered with kgraph-extended" /><br/><sub><b><a href="https://github.com/quantumwake/kgraph-extended">kgraph-extended</a></b>: Terraform module graphs, tracing, animation</sub></td>
+</tr>
+</table>
 
 ## Why KGraph?
 
@@ -12,8 +44,8 @@ Edges attach to a fixed handle, the best-facing handle, or anywhere on a node's 
 |---|---|---|
 | Runtime deps | Zustand + d3-selection + d3-zoom + d3-drag | **None** |
 | CSS import | Required | **Not needed** |
-| Bundle size (min / gzip) | ~150KB+ | **~50KB / ~17KB** |
-| Auto-layout | Via dagre / elk plugin | **Built in** |
+| Bundle size (min / gzip) | ~150KB+ | **~55KB / ~20KB** |
+| Auto-layout | Via dagre / elk plugin | **Built in** (layered, nested, animated) |
 | Mental model | Zustand store + d3 transforms | **React context + useState** |
 
 ## Install
@@ -70,6 +102,7 @@ That gives you pan, zoom, drag (of the whole selection), snap-to-grid, selection
 - **Mermaid flowcharts** — opt-in `@quantumwake/kgraph/mermaid`: edit a flowchart as text or on the canvas, each updating the other
 - **ReactFlow-compatible API** — `applyNodeChanges`, `applyEdgeChanges`, `getBezierPath`, `getSmoothStepPath`, …
 - **Custom nodes & edges**, **theming**, **minimap**, **dot grid**, **drag & drop**, **multi-select**, **snap-to-grid**
+- **Nested nodes & animated layout** — `parentId` groups, pluggable `LayoutFunction`s, eased `organize({ animate })`
 - **Fully typed** — TypeScript declarations for ESM and CJS
 
 ## Anchors: where edges attach
@@ -375,28 +408,51 @@ Keys go to the canvas that was last clicked, so two canvases on one page don't i
 
 ## Examples
 
-12 runnable demos in a Vite app:
+**Try them in the browser: [quantumwake.github.io/kgraph](https://quantumwake.github.io/kgraph/)** (built from `examples/` on every push to `main`).
+
+Or run them locally (a Vite app, 12 demos):
 
 ```bash
-npm run build && cd examples && npm install && npm run dev
+git clone https://github.com/quantumwake/kgraph.git && cd kgraph
+npm install && npm run build
+cd examples && npm install && npm run dev      # http://localhost:5173
 ```
 
-| Example | What it shows |
-|---|---|
-| **Basic Graph** | Simplest usage — 3 nodes, 2 edges |
-| **Custom Nodes** | Input / Processor / Output types with multiple handles |
-| **Custom Edges** | Labeled, animated and success edges via `getEdgePath` |
-| **Diagram Studio** | A Mermaid flowchart editor: shape palette, two-way text sync, a live Mermaid preview, samples |
-| **Anchors & Paths** | fixed / auto / floating anchors, the four path types, editable pivots |
-| **Auto Layout** | `organize()` in every direction on a messy DAG |
-| **Drag & Drop** | Palette panel, drop to create nodes |
-| **Viewport Controls** | Programmatic zoom / fit via `useKGraph()` |
-| **Interactive Callbacks** | Live event log for every callback |
-| **Canvas Options** | Runtime toggles for every canvas prop |
-| **Large Graph** | 80 nodes for performance testing |
-| **MiniMap & Background** | Category-coloured pipeline with the minimap |
+| Example | What it shows | Source |
+|---|---|---|
+| **Diagram Studio** | A Mermaid flowchart editor: shape palette, two-way text sync, a live Mermaid preview, samples | [`examples/diagram`](./examples/diagram) |
+| **Basic Graph** | Simplest usage — 3 nodes, 2 edges | [`BasicGraph.tsx`](./examples/BasicGraph.tsx) |
+| **Custom Nodes** | Input / Processor / Output types with multiple handles | [`CustomNodes.tsx`](./examples/CustomNodes.tsx) |
+| **Custom Edges** | Labeled, animated and success edges via `getEdgePath` | [`CustomEdges.tsx`](./examples/CustomEdges.tsx) |
+| **Anchors & Paths** | fixed / auto / floating anchors, the four path types, editable pivots | [`AnchorsAndPaths.tsx`](./examples/AnchorsAndPaths.tsx) |
+| **Auto Layout** | `organize()` in every direction on a messy DAG | [`AutoLayout.tsx`](./examples/AutoLayout.tsx) |
+| **Drag & Drop** | Palette panel, drop to create nodes | [`DragAndDrop.tsx`](./examples/DragAndDrop.tsx) |
+| **Viewport Controls** | Programmatic zoom / fit via `useKGraph()` | [`ViewportControls.tsx`](./examples/ViewportControls.tsx) |
+| **Interactive Callbacks** | Live event log for every callback | [`InteractiveCallbacks.tsx`](./examples/InteractiveCallbacks.tsx) |
+| **Canvas Options** | Runtime toggles for every canvas prop | [`CanvasOptions.tsx`](./examples/CanvasOptions.tsx) |
+| **Large Graph** | 80 nodes for performance testing | [`LargeGraph.tsx`](./examples/LargeGraph.tsx) |
+| **MiniMap & Background** | Category-coloured pipeline with the minimap | [`MiniMapOptions.tsx`](./examples/MiniMapOptions.tsx) |
 
 See [EXAMPLES.md](./EXAMPLES.md) for details.
+
+### Going further: kgraph-extended
+
+[`@quantumwake/kgraph-extended`](https://github.com/quantumwake/kgraph-extended) builds on these hooks: Terraform and Graphviz DOT import, folding groups, hover tracing, animated edges (particles, dashes, comets), stage-by-stage playback, a live force simulation, and radial / tree / circle / concentric / grid / force layouts.
+
+## For AI coding agents
+
+Short, exact rules for generating kgraph code:
+
+- **Import** everything from `@quantumwake/kgraph`; the Mermaid editor from `@quantumwake/kgraph/mermaid`. There is no CSS file and no provider to add — `<KGraphCanvas>` is self-contained.
+- **Give the canvas a sized parent.** It fills its container; a parent with no height renders nothing visible (`<div style={{ height: 600 }}>`).
+- **The graph is controlled.** You own `nodes` / `edges` state. Wire `onNodesChange` / `onEdgesChange` with the *functional* updater: `setNodes((ns) => applyNodeChanges(changes, ns))`. Without `onNodesChange`, nodes can't move.
+- **Node shape:** `{ id, type, position: { x, y }, data, parentId?, hidden?, selected?, style? }`. `position` is absolute (also for children). An unknown `type` falls back to the default node, which shows `data.label`.
+- **Edge shape:** `{ id, source, target, sourceHandle?, targetHandle?, type?, anchor?, path?, waypoints?, animated?, data?, style? }`. Labels are rendered by edge components from `data` (e.g. `LabeledEdge` reads `data.label`). Use `defaultEdgeOptions={{ anchor: 'floating' }}` when your nodes have no handles.
+- **Custom nodes** are plain components receiving `NodeComponentProps` (`id`, `type`, `data`, `selected`, `width`, `height`); place `<Handle id type position />` inside. Register via `nodeTypes={{ myType: MyNode }}` — define the object outside render (or memoise it).
+- **Imperative API** (`organize`, `fitView`, `moveNodes`, `setViewport`, …) comes from `useKGraph()`, which only works in components rendered **inside** `<KGraphCanvas>` (pass them as children).
+- **Layout without a canvas:** `layoutGraph(nodes.map(n => ({ id, width, height })), edges, { direction })` is pure and returns `{ positions, waypoints, width, height }`.
+- **Types to reach for:** `KGraphNode`, `KGraphEdge`, `NodeChange`, `EdgeChange`, `NodeComponentProps`, `EdgeComponentProps`, `OrganizeOptions`, `LayoutFunction`, `KGraphTheme`.
+- The full public surface is [`src/index.ts`](./src/index.ts); every type is documented in [`src/types.ts`](./src/types.ts).
 
 ## Migrating from ReactFlow
 
@@ -415,11 +471,12 @@ See [COMPARISON.md](./COMPARISON.md) for a feature matrix, and [CHANGELOG.md](./
 git clone https://github.com/quantumwake/kgraph.git && cd kgraph
 npm install
 npm run check      # typecheck + lint + test + build
+npm run coverage   # tests with a coverage summary
 npm run dev        # rebuild on change
 npm run test:watch
 ```
 
-Source layout: `src/core` (canvas, provider, gestures), `src/nodes`, `src/edges`, `src/geometry` (anchors, paths, routing — pure), `src/layout` (layered, bands, persisted positions — pure), `src/ui` (menu, minimap, grid), `src/mermaid` (opt-in Mermaid addon), `src/ism` (opt-in studio addon). Tests live in `test/`.
+Source layout: `src/core` (canvas, provider, gestures), `src/nodes`, `src/edges`, `src/geometry` (anchors, paths, routing — pure), `src/layout` (layered, bands, persisted positions — pure), `src/ui` (menu, minimap, grid), `src/mermaid` (opt-in Mermaid addon), `src/ism` (opt-in read-only studio renderers). Tests live in `test/`.
 
 ## License
 

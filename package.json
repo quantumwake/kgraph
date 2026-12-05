@@ -78,12 +78,13 @@
     "test:watch": "vitest",
     "check": "npm run typecheck && npm run lint && npm test && npm run build",
     "prepublishOnly": "npm run check",
-    "pack:dry": "npm run check && npm pack --dry-run"
+    "pack:dry": "npm run check && npm pack --dry-run",
+    "coverage": "vitest run --coverage --coverage.reporter=text-summary --coverage.reporter=json-summary --coverage.include='src/**'"
   },
   "peerDependencies": {
+    "lucide-react": ">=0.400.0",
     "react": ">=18.0.0",
-    "react-dom": ">=18.0.0",
-    "lucide-react": ">=0.400.0"
+    "react-dom": ">=18.0.0"
   },
   "peerDependenciesMeta": {
     "lucide-react": {
@@ -94,6 +95,7 @@
     "@eslint/js": "^10.0.1",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.16.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.14.0",

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96" role="img" aria-label="kgraph">
+  <rect x="2" y="2" width="92" height="92" rx="22" fill="#14111f" stroke="#7c3aed" stroke-width="2"/>
+  <g fill="none" stroke="#a78bfa" stroke-width="3.5" stroke-linecap="round">
+    <path d="M30 30 C 48 30, 48 48, 66 48"/>
+    <path d="M30 30 C 30 52, 40 66, 52 70"/>
+    <path d="M66 48 C 66 60, 62 68, 52 70"/>
+  </g>
+  <rect x="18" y="21" width="24" height="18" rx="5" fill="#7c3aed"/>
+  <rect x="55" y="39" width="22" height="18" rx="5" fill="#2e1065" stroke="#a78bfa" stroke-width="2.5"/>
+  <circle cx="50" cy="71" r="9" fill="#064e3b" stroke="#34d399" stroke-width="2.5"/>
+</svg>
