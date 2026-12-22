@@ -91,10 +91,18 @@ export interface GraphHistory {
     /** Load a new graph and forget the history (a fresh draft). */
     reset: (nodes: KGraphNode[], edges: KGraphEdge[]) => void;
 
+    /** True from a change with `dragging: true` until every dragged item has had `dragging: false`. */
+    isDragging: () => boolean;
+    /**
+     * End a drag that never got its `dragging: false` (e.g. its sender went
+     * away). The moves so far become one entry, and undo works again.
+     */
+    endDrag: () => void;
     /** Undo the last entry. False when there is none, or while a drag is in progress. */
     undo: () => boolean;
     /** Redo the last undone entry. False when there is none, or while a drag is in progress. */
     redo: () => boolean;
+    /** False while a drag is in progress. */
     canUndo: () => boolean;
     canRedo: () => boolean;
     /** The entry that `undo` / `redo` would apply, for a menu label. */
@@ -451,8 +459,16 @@ export function createGraphHistory(initial: GraphState, options: GraphHistoryOpt
             emit();
             return true;
         },
-        canUndo: () => undoStack.length > 0,
-        canRedo: () => redoStack.length > 0,
+        isDragging: dragging,
+        endDrag: () => {
+            if (!dragging()) return;
+            draggingNodes.clear();
+            draggingEdges.clear();
+            seal();
+            emit();
+        },
+        canUndo: () => undoStack.length > 0 && !dragging() && batchDepth === 0,
+        canRedo: () => redoStack.length > 0 && !dragging() && batchDepth === 0,
         peekUndo: () => undoStack[undoStack.length - 1],
         peekRedo: () => redoStack[redoStack.length - 1],
         flush: () => seal(),

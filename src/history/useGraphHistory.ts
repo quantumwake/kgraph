@@ -43,6 +43,7 @@ export interface UseGraphHistoryResult {
     onEdgesChange: (changes: EdgeChange[]) => void;
     undo: () => boolean;
     redo: () => boolean;
+    /** False while a drag is in progress. */
     canUndo: boolean;
     canRedo: boolean;
     /** The entry `undo` / `redo` would apply (for "Undo move"). */
@@ -103,8 +104,8 @@ export function useGraphHistory(
             onEdgesChange: history.applyEdgeChanges,
             undo: history.undo,
             redo: history.redo,
-            canUndo: !!nextUndo,
-            canRedo: !!nextRedo,
+            canUndo: history.canUndo(),
+            canRedo: history.canRedo(),
             nextUndo,
             nextRedo,
             onKeyDown,

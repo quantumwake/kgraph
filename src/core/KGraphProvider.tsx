@@ -83,14 +83,10 @@ export const KGraphProvider: React.FC<KGraphProviderProps> = ({
     // In-flight animations: a new one of the same kind replaces the old.
     const cancelMoveRef = useRef<() => void>(() => {});
     const cancelViewRef = useRef<() => void>(() => {});
-    const unmountedRef = useRef(false);
-    useEffect(() => {
-        unmountedRef.current = false;
-        return () => {
-            unmountedRef.current = true;
-            cancelMoveRef.current();
-            cancelViewRef.current();
-        };
+    useEffect(() => () => {
+        // A move in flight is closed (its last changes get dragging: false), so a history is not left mid-drag.
+        cancelMoveRef.current();
+        cancelViewRef.current();
     }, []);
 
     const clampZoom = useCallback((z: number) => Math.min(Math.max(z, minZoom), maxZoom), [minZoom, maxZoom]);
@@ -208,28 +204,42 @@ export const KGraphProvider: React.FC<KGraphProviderProps> = ({
             dragging: k < 1,
         }));
 
-        const duration = options.duration ?? 0;
-        if (duration > 0 && jumps.some((p) => p.a?.length)) {
-            graphRef.current.onEdgesChange?.(jumps.filter((p) => p.a?.length).map((p) => ({ type: 'update', id: p.id, patch: { waypoints: undefined }, dragging: true })));
-        }
-        let lastK = 0;
-        const frame = (k: number, last: boolean) => {
-            lastK = k;
+        // Every change sent with dragging: true until one with dragging: false — closed on cancel and unmount.
+        const openNodes = new Map<string, NodeChange>();
+        const openEdges = new Map<string, EdgeChange>();
+        const send = (nodeChanges: NodeChange[], edgeChanges: EdgeChange[]) => {
+            for (const c of nodeChanges) {
+                if (c.type !== 'position') continue;
+                if (c.dragging) openNodes.set(c.id, c);
+                else openNodes.delete(c.id);
+            }
+            for (const c of edgeChanges) {
+                if (c.type !== 'update') continue;
+                if (c.dragging) openEdges.set(c.id, c);
+                else openEdges.delete(c.id);
+            }
             const g = graphRef.current;
-            if (ids.length) g.onNodesChange?.(at(k, !last));
-            const edgeChanges = k === 1 ? edgesAt(pivots, 1) : edgesAt(glides, k).map((c) => ({ ...c, dragging: !last }));
+            if (nodeChanges.length) g.onNodesChange?.(nodeChanges);
             if (edgeChanges.length) g.onEdgesChange?.(edgeChanges);
         };
-        const cancel = tween(duration, (k) => frame(k, k === 1));
+
+        const duration = options.duration ?? 0;
+        if (duration > 0 && jumps.some((p) => p.a?.length)) {
+            send([], jumps.filter((p) => p.a?.length).map((p) => ({ type: 'update', id: p.id, patch: { waypoints: undefined }, dragging: true })));
+        }
+        const cancel = tween(duration, (k) => {
+            const last = k === 1;
+            send(ids.length ? at(k, !last) : [], last ? edgesAt(pivots, 1) : edgesAt(glides, k));
+        });
         cancelMoveRef.current = () => {
             cancel();
-            // Stopped part way: end the motion where it is, so the move is not left open.
-            if (lastK > 0 && lastK < 1 && !unmountedRef.current) {
-                frame(lastK, true);
-                const cleared: EdgeChange[] = jumps.filter((p) => p.a?.length).map((p) => ({ type: 'update', id: p.id, patch: { waypoints: undefined }, dragging: false }));
-                if (cleared.length) graphRef.current.onEdgesChange?.(cleared);
+            // Stopped part way (also before its first frame): end it where it is.
+            if (openNodes.size || openEdges.size) {
+                send(
+                    [...openNodes.values()].map((c) => ({ ...c, dragging: false }) as NodeChange),
+                    [...openEdges.values()].map((c) => ({ ...c, dragging: false }) as EdgeChange),
+                );
             }
-            lastK = 1;
         };
     }, [graphRef]);
 
