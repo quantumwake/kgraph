@@ -118,7 +118,7 @@ function IconButton({ title, onClick, style, children }: { title: string; onClic
 export function StudioNode({ data, selected }: NodeComponentProps) {
     const [hover, setHover] = useState(false);
     const d = data as StudioNodeData;
-    const kind: StudioNodeKind = d.kind && d.kind in KIND ? d.kind : 'processor';
+    const kind: StudioNodeKind = d.kind && Object.prototype.hasOwnProperty.call(KIND, d.kind) ? d.kind : 'processor';
     const cfg = KIND[kind];
     const Icon = cfg.icon;
     const title = d.title || d.typeLabel || kind;

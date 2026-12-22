@@ -135,6 +135,11 @@ interface NodeRendererProps {
     events: NodeEvents;
 }
 
+/** `map[key]` only when the map has it itself — a type named "constructor" or "toString" is not a component. */
+function own<T>(map: Record<string, T>, key: string): T | undefined {
+    return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined;
+}
+
 /** Every visible node, wrapped, measured and wired to the canvas — parents painted under their children. */
 const NodeRenderer: React.FC<NodeRendererProps> = ({ nodes, nodeTypes, draggable, events }) => (
     <>
@@ -142,7 +147,7 @@ const NodeRenderer: React.FC<NodeRendererProps> = ({ nodes, nodeTypes, draggable
             <NodeWrapper
                 key={node.id}
                 node={node}
-                component={nodeTypes[node.type] ?? nodeTypes.default ?? DefaultNode}
+                component={own(nodeTypes, node.type) ?? own(nodeTypes, 'default') ?? DefaultNode}
                 draggable={draggable}
                 events={events}
             />

@@ -59,7 +59,8 @@ export function hasNodeDrag(dataTransfer: DataTransfer | null | undefined): bool
 /**
  * Read and check the payload of a drop. A drop can come from anywhere — another
  * tab, another site, a file — so it is untrusted: it is refused unless it is
- * JSON of the payload shape, `type` a non-empty string, `label` a string and
+ * JSON of the payload shape, `type` a non-empty string that is not a key of
+ * `Object.prototype` (`constructor`, `toString`, `__proto__`, …), `label` a string and
  * `data` a plain object with no `__proto__` / `constructor` / `prototype` key
  * at any depth, within NODE_DRAG_MAX_LENGTH. Unknown fields are dropped.
  */
@@ -78,7 +79,8 @@ export function readNodeDrag<D extends Record<string, unknown> = Record<string, 
     }
     if (!isPlainObject(parsed)) return { ok: false, reason: 'invalid' };
     const { type, label, data } = parsed;
-    if (typeof type !== 'string' || type.trim() === '') return { ok: false, reason: 'invalid' };
+    // A type is used as a key into `nodeTypes`: none that a plain object already has.
+    if (typeof type !== 'string' || type.trim() === '' || UNSAFE_KEYS.has(type) || type in Object.prototype) return { ok: false, reason: 'invalid' };
     if (label !== undefined && typeof label !== 'string') return { ok: false, reason: 'invalid' };
     if (data !== undefined && (!isPlainObject(data) || hasUnsafeKey(data))) return { ok: false, reason: 'invalid' };
     const payload: NodeDragPayload<D> = { type };
