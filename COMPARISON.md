@@ -43,7 +43,7 @@ The most popular React graph library. KGraph provides a similar API with a radic
 | | Animated edges | Built-in flag | Built-in flag |
 | | Arrow markers | Configurable | Auto by default |
 | | Reconnectable | Yes | — |
-| **Handles** | Connection validation | Yes | — |
+| **Handles** | Connection validation | Yes | `isValidConnection` |
 | | Click-to-connect | Yes | — |
 | | Visible by default | No (CSS) | Yes |
 | **Interaction** | Pan | Configurable | Left-button |
@@ -52,7 +52,8 @@ The most popular React graph library. KGraph provides a similar API with a radic
 | | Box selection | Yes | — |
 | | Multi-select | Yes | Yes |
 | | Keyboard a11y | Full | Delete, select all, escape, menu |
-| | Drag & drop | Yes | Yes |
+| | Drag & drop | Yes | Yes, with `NodePalette` and a checked payload |
+| | Undo / redo | — (build it yourself) | Built-in (`useGraphHistory`) |
 | **Viewport** | Fit view | Yes | Yes |
 | | Zoom controls | Yes | Yes |
 | | Screen/canvas convert | Yes | Yes |

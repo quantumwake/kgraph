@@ -103,6 +103,9 @@ That gives you pan, zoom, drag (of the whole selection), snap-to-grid, selection
 - **ReactFlow-compatible API** — `applyNodeChanges`, `applyEdgeChanges`, `getBezierPath`, `getSmoothStepPath`, …
 - **Custom nodes & edges**, **theming**, **minimap**, **dot grid**, **drag & drop**, **multi-select**, **snap-to-grid**
 - **Nested nodes & animated layout** — `parentId` groups, pluggable `LayoutFunction`s, eased `organize({ animate })`
+- **Undo & redo** — `useGraphHistory` / `createGraphHistory` record the change stream: a drag is one entry, a delete with its edges is one entry
+- **Node palette** — `NodePalette` and a typed, checked drag payload (`NODE_DRAG_TYPE`, `useNodeDrop`); keyboard users add a node with Enter
+- **Alethic nodes** — opt-in `@quantumwake/kgraph/ism`: editable cards for the Alethic v5 kinds and a lossless mapping to and from the engine API's graph
 - **Fully typed** — TypeScript declarations for ESM and CJS
 
 ## Anchors: where edges attach
@@ -261,6 +264,88 @@ function Editor({ source }: { source: string }) {
 
 The pieces are exported on their own too. `parseFlowchart` / `tryParseFlowchart` and `serializeFlowchart` convert between text and the `FlowGraph` model. `MermaidNode`, `MermaidSubgraph` and `MermaidEdge` render it, and `nodeStyles`, `ensurePositions` and `subgraphFrames` are the helpers. Other diagram types (sequence, class, state) are not supported yet.
 
+## Undo & redo
+
+`useGraphHistory` holds the graph and records each change the canvas sends. One action is one entry:
+
+- changes in the same task group (a node delete and the removal of its edges);
+- a drag is one entry, from the first frame with `dragging: true` to the last with `dragging: false` (nodes, edge pivots, and animated `moveNodes` / `organize`);
+- selection and measurement are applied but never recorded, and undo keeps the current selection and sizes.
+
+```tsx
+import { KGraphCanvas, useGraphHistory } from '@quantumwake/kgraph';
+
+const h = useGraphHistory({ nodes: initialNodes, edges: initialEdges }, { limit: 100 });
+
+<div onKeyDown={h.onKeyDown}>                {/* Mod+Z, Mod+Shift+Z, Mod+Y — only if you attach it */}
+  <button disabled={!h.canUndo} onClick={h.undo}>Undo {h.nextUndo?.label ?? h.nextUndo?.kind}</button>
+  <KGraphCanvas nodes={h.nodes} edges={h.edges} onNodesChange={h.onNodesChange} onEdgesChange={h.onEdgesChange}
+    onConnect={(c) => h.onEdgesChange([{ type: 'add', item: { id: makeId(), ...c } }])} />
+</div>
+```
+
+- `h.history.updateNodeData(id, patchOrFn, { label })` / `updateEdgeData` — a data edit as one entry.
+- `h.history.batch(fn, label)` — everything `fn` changes as one entry.
+- `h.history.setUnrecorded(fn)` — a change that is not the user's (a status from a server); it is not undone.
+- `transientDataKeys: ['status']` — `data` keys that undo and redo never put back.
+- `h.history.reset(nodes, edges)` — load another graph and forget the history.
+
+The store is plain TypeScript (`createGraphHistory`, no React): a host can own it outside React and pass it to `useGraphHistory(store)`. Shortcuts are never global — `historyShortcut(event)` maps a key event to `'undo' | 'redo' | null`, and leaves text fields their own undo. Undo and redo return `false` when there is nothing to do or while a drag is in progress. An `add` whose id is already there, and changes to unknown ids, are ignored.
+
+## Node palette
+
+```tsx
+import { KGraphCanvas, NodePalette, useNodeDrop } from '@quantumwake/kgraph';
+
+const items = [
+  { type: 'task', label: 'Transform', group: 'Steps', data: { category: 'transform' } },
+  { type: 'task', label: 'Filter', group: 'Steps', data: { category: 'filter' }, disabled: true },
+];
+const drop = useNodeDrop({
+  accept: (p) => p.type === 'task',
+  onDropNode: (p, position) => addNode({ id: makeId(), type: p.type, position, data: { label: p.label, ...p.data } }),
+});
+
+<KGraphCanvas … onDrop={drop.onDrop} onDragOver={drop.onDragOver}>
+  <NodePalette items={items} onActivate={(item) => addNodeAtCentre(item)} style={{ position: 'absolute', top: 10, left: 10 }} />
+</KGraphCanvas>
+```
+
+- `NodePalette` is a vertical toolbar: one item in the tab order, arrow keys / Home / End move, Enter or Space calls `onActivate` (the way to add a node without a pointer drag). A `disabled` item stays focusable and announced but neither drags nor activates. Colours come from the canvas theme, or its `theme` prop outside a canvas.
+- The payload `NodeDragPayload { type, label?, data? }` travels as JSON under `NODE_DRAG_TYPE` (`application/kgraph-node`). `setNodeDrag` writes it; `readNodeDrag` reads it and refuses anything else: no payload, not JSON, the wrong shape, a `__proto__` / `constructor` / `prototype` key, longer than `NODE_DRAG_MAX_LENGTH`, or refused by your `accept`. Build your own palette on those two if you like.
+
+## Alethic nodes (`@quantumwake/kgraph/ism`)
+
+Editable cards for the Alethic v5 graph: a state and the six processor kinds (`llm`, `join`, `expression`, `wasm`, `file_source`, `table_sink`). Each card has the ports its kind allows (`in` left, `out` right; no input on a file source, no output on a table sink), the kind, the name, and a status dot with its word. Colours come from the canvas theme (`success` / `warning` are new optional tokens).
+
+```tsx
+import {
+  AlethicNodeProvider, alethicNodeTypes, alethicPaletteItems, alethicToKGraph, kgraphToAlethic,
+  checkAlethicConnection, connectionToAlethicEdge, createAlethicNode, renameAlethicNode, ALETHIC_TRANSIENT_DATA_KEYS,
+} from '@quantumwake/kgraph/ism';
+
+const start = alethicToKGraph(draft.graph, draft.layout);      // { nodes, edges, prompts }
+const h = useGraphHistory(start, { transientDataKeys: ALETHIC_TRANSIENT_DATA_KEYS });
+
+<AlethicNodeProvider value={{
+  onRename: (id, name) => h.history.updateNodeData(id, () => renameAlethicNode(nodeOf(id), name).data, { label: 'rename' }),
+  checkName: (id, name) => (nameTaken(id, name) ? 'Another state or processor has this name.' : null),
+}}>
+  <KGraphCanvas nodes={h.nodes} edges={h.edges} nodeTypes={alethicNodeTypes}
+    onNodesChange={h.onNodesChange} onEdgesChange={h.onEdgesChange}
+    isValidConnection={(c) => !checkAlethicConnection(c, h.nodes, h.edges)}
+    onConnect={(c) => { const e = connectionToAlethicEdge(c, uuidv7(), h.nodes, h.edges); if (e) h.onEdgesChange([{ type: 'add', item: e }]); }} />
+</AlethicNodeProvider>
+
+const { graph, layout, problems } = kgraphToAlethic(h.nodes, h.edges, start.prompts);  // PUT …/graph and …/graph/layout
+```
+
+- **Mapping.** A state or processor is a node (`type` `'state'` / `'processor'`, the API object whole in `data.state` / `data.processor`); a route is an edge (`input`: state → processor, `output`: processor → state, the route in `data.route`); prompts pass through. `kgraphToAlethic(alethicToKGraph(g, l))` gives back the same graph, byte for byte, and the same positions. Nodes of other types are left out; an edge it cannot map is listed in `problems` with the API's code.
+- **Names.** Pencil button or double-click, Enter keeps, Escape drops, leaving the field keeps a valid name. `checkAlethicName` refuses what the API refuses (`field_missing`, `text_too_long`, `name_invalid`); `checkName` adds your own (uniqueness — `alethicNameKey` gives the API's notion of equal names). Without `onRename` the names are read only.
+- **Connections.** `checkAlethicConnection` refuses, with the API's codes: `route_not_permitted` (state → state, processor → processor, into a file source, out of a table sink, to itself), `route_duplicate`, `join_inputs_too_many`, `graph_cycle`, `list_too_long` (5,000 routes), `node_unknown`. `checkAlethicAdd` refuses a 1,001st state or processor.
+- **Status.** `data.status` (`idle`, `queued`, `running`, `succeeded`, `failed`, `stopped`, `disabled`, `invalid`) and `data.statusLabel`; a processor with `enabled: false` shows `disabled`. Set them with `setUnrecorded` so undo does not touch them.
+- **Palette.** `alethicPaletteItems()` gives the seven items for `NodePalette`; a drop's `payload.data.kind` goes to `createAlethicNode(kind, { id, name, position })`. IDs are the host's to make (UUID version 7).
+
 ## Custom nodes
 
 ```tsx
@@ -386,8 +471,10 @@ type EdgeChange =
   | { type: 'select'; id; selected }
   | { type: 'remove'; id }
   | { type: 'add'; item }
-  | { type: 'update'; id; patch: Partial<KGraphEdge> };   // path, anchor, waypoints, …
+  | { type: 'update'; id; patch: Partial<KGraphEdge>; dragging? };   // path, anchor, waypoints, …
 ```
+
+`dragging` on an edge `update` is `true` for the frames of a pivot drag or an animated move and `false` on the last one, as on node `position` changes.
 
 Deleting a node also removes the edges attached to it.
 
@@ -443,7 +530,7 @@ See [EXAMPLES.md](./EXAMPLES.md) for details.
 
 Short, exact rules for generating kgraph code:
 
-- **Import** everything from `@quantumwake/kgraph`; the Mermaid editor from `@quantumwake/kgraph/mermaid`. There is no CSS file and no provider to add — `<KGraphCanvas>` is self-contained.
+- **Import** everything from `@quantumwake/kgraph`; the Mermaid editor from `@quantumwake/kgraph/mermaid`; the Alethic studio nodes from `@quantumwake/kgraph/ism`. There is no CSS file and no provider to add — `<KGraphCanvas>` is self-contained.
 - **Give the canvas a sized parent.** It fills its container; a parent with no height renders nothing visible (`<div style={{ height: 600 }}>`).
 - **The graph is controlled.** You own `nodes` / `edges` state. Wire `onNodesChange` / `onEdgesChange` with the *functional* updater: `setNodes((ns) => applyNodeChanges(changes, ns))`. Without `onNodesChange`, nodes can't move.
 - **Node shape:** `{ id, type, position: { x, y }, data, parentId?, hidden?, selected?, style? }`. `position` is absolute (also for children). An unknown `type` falls back to the default node, which shows `data.label`.
@@ -451,7 +538,9 @@ Short, exact rules for generating kgraph code:
 - **Custom nodes** are plain components receiving `NodeComponentProps` (`id`, `type`, `data`, `selected`, `width`, `height`); place `<Handle id type position />` inside. Register via `nodeTypes={{ myType: MyNode }}` — define the object outside render (or memoise it).
 - **Imperative API** (`organize`, `fitView`, `moveNodes`, `setViewport`, …) comes from `useKGraph()`, which only works in components rendered **inside** `<KGraphCanvas>` (pass them as children).
 - **Layout without a canvas:** `layoutGraph(nodes.map(n => ({ id, width, height })), edges, { direction })` is pure and returns `{ positions, waypoints, width, height }`.
-- **Types to reach for:** `KGraphNode`, `KGraphEdge`, `NodeChange`, `EdgeChange`, `NodeComponentProps`, `EdgeComponentProps`, `OrganizeOptions`, `LayoutFunction`, `KGraphTheme`.
+- **Undo / redo:** use `useGraphHistory({ nodes, edges })` instead of your own `useState`, and pass its `nodes`, `edges`, `onNodesChange`, `onEdgesChange` to the canvas. Put `onKeyDown` on a wrapper element for the shortcuts.
+- **Palette drops:** `NodePalette` + `useNodeDrop({ onDropNode })` → `onDrop` / `onDragOver` on the canvas. Never `JSON.parse` the drop yourself; `readNodeDrag` checks it.
+- **Types to reach for:** `KGraphNode`, `KGraphEdge`, `NodeChange`, `EdgeChange`, `NodeComponentProps`, `EdgeComponentProps`, `OrganizeOptions`, `LayoutFunction`, `KGraphTheme`, `GraphHistory`, `PaletteItem`, `NodeDragPayload`.
 - The full public surface is [`src/index.ts`](./src/index.ts); every type is documented in [`src/types.ts`](./src/types.ts).
 
 ## Migrating from ReactFlow
@@ -476,7 +565,7 @@ npm run dev        # rebuild on change
 npm run test:watch
 ```
 
-Source layout: `src/core` (canvas, provider, gestures), `src/nodes`, `src/edges`, `src/geometry` (anchors, paths, routing — pure), `src/layout` (layered, bands, persisted positions — pure), `src/ui` (menu, minimap, grid), `src/mermaid` (opt-in Mermaid addon), `src/ism` (opt-in read-only studio renderers). Tests live in `test/`.
+Source layout: `src/core` (canvas, provider, gestures), `src/nodes`, `src/edges`, `src/geometry` (anchors, paths, routing — pure), `src/layout` (layered, bands, persisted positions — pure), `src/ui` (menu, minimap, grid), `src/mermaid` (opt-in Mermaid addon), `src/ism` (opt-in studio renderers; `src/ism/alethic` the Alethic v5 nodes and mapping), `src/history` (undo / redo — the store is pure), `src/palette` (palette and drag payload). Tests live in `test/`; the DOM tests run in jsdom (`// @vitest-environment jsdom`).
 
 ## License
 
