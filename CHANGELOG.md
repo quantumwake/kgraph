@@ -10,18 +10,21 @@ The parts the Alethic studio needs to edit a graph. All are additions; nothing t
   - One user action is one entry: changes in the same task (a node delete and its edges), a whole drag, an animated `moveNodes` / `organize`.
   - Selection and size are applied but not recorded; undo keeps the current ones.
   - `updateNodeData` / `updateEdgeData`, `batch(fn, label)`, `setUnrecorded`, `reset`, `limit`, `transientDataKeys`; `peekUndo` / `peekRedo` for menu labels.
+  - `isDragging()`; `endDrag()` ends a drag whose sender never sent `dragging: false`. `canUndo` / `canRedo` are false during a drag.
   - `historyShortcut` and the hook's `onKeyDown`: Mod+Z, Mod+Shift+Z, Mod+Y. Nothing listens until the host attaches it; text fields keep their own undo.
-- **Node palette** — `NodePalette` (a keyboard toolbar: arrows, Home, End, Enter, Space; disabled items), `NODE_DRAG_TYPE`, `NodeDragPayload`, `setNodeDrag`, `hasNodeDrag`, `readNodeDrag` (refuses a missing, malformed, over-long, prototype-key or unaccepted payload) and `useNodeDrop` for the canvas's `onDrop` / `onDragOver`.
+- **Node palette** — `NodePalette` (a keyboard toolbar: arrows, Home, End, Enter, Space; disabled items; a keyboard user adds a node only if the host gives `onActivate`), `NODE_DRAG_TYPE`, `NodeDragPayload`, `setNodeDrag`, `hasNodeDrag`, `readNodeDrag` (refuses a missing, malformed, over-long or unaccepted payload, a prototype key in `data`, and a `type` that `Object.prototype` has) and `useNodeDrop` for the canvas's `onDrop` / `onDragOver`.
 - **Alethic nodes** in `@quantumwake/kgraph/ism` — `AlethicNode` / `alethicNodeTypes` for a state and the six v5 processor kinds: ports by kind, the kind, the name with rename (`AlethicNodeProvider`), and a status dot with its word.
-  - `alethicToKGraph` / `kgraphToAlethic`: a lossless mapping to and from the engine API's `Graph` and `Layout`.
+  - `alethicToKGraph` / `kgraphToAlethic`: a lossless mapping to and from the engine API's `Graph` and `Layout`. It never throws: a node whose `id` is not its API object's ID is a problem `id_mismatch`; a route whose direction changed loses the old direction's fields.
+  - `alethicNameKey` makes the engine's key for equal names (NFC, simple lower case per code point, NFC, without Cf, variation selectors and default ignorables).
   - `checkAlethicConnection`, `connectionToAlethicEdge`, `checkAlethicAdd`, `checkAlethicName`, `alethicNameKey`, `createAlethicNode`, `renameAlethicNode`, `alethicPaletteItems`, `ALETHIC_KINDS`, `ALETHIC_LIMITS`.
 - `KGraphTheme` has two optional tokens, `success` and `warning`.
 - An `EdgeChange` `update` can carry `dragging`. A pivot drag and an animated move send `dragging: true` on their frames and `false` on the last.
 
 ### Changed
 
-- A pivot drag now ends with one more `update` (the last waypoints, `dragging: false`).
-- A `moveNodes` that a new move stops part way now ends with a `position` change at its last frame (`dragging: false`), so nothing is left mid-drag.
+- A pivot drag now ends with one more `update`: the same waypoints as the last frame, with `dragging: false`.
+- A `moveNodes` (or animated `organize`) that a new move stops, or that is stopped by the canvas unmounting, now sends its closing changes synchronously at that moment: every node and pivot it had sent with `dragging: true` gets one more change with `dragging: false` where it was. This also applies when it is stopped before its first frame (pivots that jump are sent before it).
+- A node or edge `type` is looked up in `nodeTypes` / `edgeTypes` only as an own key, so a type such as `constructor` or `toString` falls back to the default component.
 
 ## 0.6.0
 

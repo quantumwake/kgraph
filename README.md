@@ -289,6 +289,7 @@ const h = useGraphHistory({ nodes: initialNodes, edges: initialEdges }, { limit:
 - `h.history.setUnrecorded(fn)` — a change that is not the user's (a status from a server); it is not undone.
 - `transientDataKeys: ['status']` — `data` keys that undo and redo never put back.
 - `h.history.reset(nodes, edges)` — load another graph and forget the history.
+- `h.history.endDrag()` — end a drag whose sender never sent `dragging: false` (the canvas always does, also when a move is stopped or the canvas unmounts). `canUndo` / `canRedo` are false while a drag is open.
 
 The store is plain TypeScript (`createGraphHistory`, no React): a host can own it outside React and pass it to `useGraphHistory(store)`. Shortcuts are never global — `historyShortcut(event)` maps a key event to `'undo' | 'redo' | null`, and leaves text fields their own undo. Undo and redo return `false` when there is nothing to do or while a drag is in progress. An `add` whose id is already there, and changes to unknown ids, are ignored.
 
@@ -311,8 +312,8 @@ const drop = useNodeDrop({
 </KGraphCanvas>
 ```
 
-- `NodePalette` is a vertical toolbar: one item in the tab order, arrow keys / Home / End move, Enter or Space calls `onActivate` (the way to add a node without a pointer drag). A `disabled` item stays focusable and announced but neither drags nor activates. Colours come from the canvas theme, or its `theme` prop outside a canvas.
-- The payload `NodeDragPayload { type, label?, data? }` travels as JSON under `NODE_DRAG_TYPE` (`application/kgraph-node`). `setNodeDrag` writes it; `readNodeDrag` reads it and refuses anything else: no payload, not JSON, the wrong shape, a `__proto__` / `constructor` / `prototype` key, longer than `NODE_DRAG_MAX_LENGTH`, or refused by your `accept`. Build your own palette on those two if you like.
+- `NodePalette` is a vertical toolbar: one item in the tab order, arrow keys / Home / End move, Enter or Space calls `onActivate`. **Give `onActivate`**: it is the only way to add a node without a pointer drag, so without it a keyboard user cannot add one. A `disabled` item stays focusable and announced but neither drags nor activates. Colours come from the canvas theme, or its `theme` prop outside a canvas.
+- The payload `NodeDragPayload { type, label?, data? }` travels as JSON under `NODE_DRAG_TYPE` (`application/kgraph-node`). `setNodeDrag` writes it; `readNodeDrag` reads it and refuses anything else: no payload, not JSON, the wrong shape, a `__proto__` / `constructor` / `prototype` key in `data`, a `type` that `Object.prototype` has (`toString`, `constructor`, …), longer than `NODE_DRAG_MAX_LENGTH`, or refused by your `accept`. Build your own palette on those two if you like.
 
 ## Alethic nodes (`@quantumwake/kgraph/ism`)
 
@@ -340,8 +341,8 @@ const h = useGraphHistory(start, { transientDataKeys: ALETHIC_TRANSIENT_DATA_KEY
 const { graph, layout, problems } = kgraphToAlethic(h.nodes, h.edges, start.prompts);  // PUT …/graph and …/graph/layout
 ```
 
-- **Mapping.** A state or processor is a node (`type` `'state'` / `'processor'`, the API object whole in `data.state` / `data.processor`); a route is an edge (`input`: state → processor, `output`: processor → state, the route in `data.route`); prompts pass through. `kgraphToAlethic(alethicToKGraph(g, l))` gives back the same graph, byte for byte, and the same positions. Nodes of other types are left out; an edge it cannot map is listed in `problems` with the API's code.
-- **Names.** Pencil button or double-click, Enter keeps, Escape drops, leaving the field keeps a valid name. `checkAlethicName` refuses what the API refuses (`field_missing`, `text_too_long`, `name_invalid`); `checkName` adds your own (uniqueness — `alethicNameKey` gives the API's notion of equal names). Without `onRename` the names are read only.
+- **Mapping.** A state or processor is a node (`type` `'state'` / `'processor'`, the API object whole in `data.state` / `data.processor`); a route is an edge (`input`: state → processor, `output`: processor → state, the route in `data.route`); prompts pass through. `kgraphToAlethic(alethicToKGraph(g, l))` gives back the same graph, byte for byte, and the same positions. Nodes of other types are left out; an edge it cannot map, or a node whose `id` is not its API object's ID (`id_mismatch`), is listed in `problems`. It never throws. A route whose direction changed drops `start` / `condition` / `check` of the old direction.
+- **Names.** Pencil button or double-click, Enter keeps, Escape drops, leaving the field keeps a valid name. `checkAlethicName` refuses what the API refuses (`field_missing`, `text_too_long`, `name_invalid`); `checkName` adds your own (uniqueness — `alethicNameKey` gives the engine's key for equal names: NFC, simple lower case per code point, without the characters that show nothing; "İstanbul" equals "istanbul"). After Enter or Escape the focus goes back to the pencil; after a blur it stays where the user put it. Without `onRename` the names are read only.
 - **Connections.** `checkAlethicConnection` refuses, with the API's codes: `route_not_permitted` (state → state, processor → processor, into a file source, out of a table sink, to itself), `route_duplicate`, `join_inputs_too_many`, `graph_cycle`, `list_too_long` (5,000 routes), `node_unknown`. `checkAlethicAdd` refuses a 1,001st state or processor.
 - **Status.** `data.status` (`idle`, `queued`, `running`, `succeeded`, `failed`, `stopped`, `disabled`, `invalid`) and `data.statusLabel`; a processor with `enabled: false` shows `disabled`. Set them with `setUnrecorded` so undo does not touch them.
 - **Palette.** `alethicPaletteItems()` gives the seven items for `NodePalette`; a drop's `payload.data.kind` goes to `createAlethicNode(kind, { id, name, position })`. IDs are the host's to make (UUID version 7).
@@ -474,7 +475,7 @@ type EdgeChange =
   | { type: 'update'; id; patch: Partial<KGraphEdge>; dragging? };   // path, anchor, waypoints, …
 ```
 
-`dragging` on an edge `update` is `true` for the frames of a pivot drag or an animated move and `false` on the last one, as on node `position` changes.
+`dragging` on an edge `update` is `true` for the frames of a pivot drag or an animated move and `false` on the last one, as on node `position` changes. A pivot drag ends with one more `update` (the same waypoints, `dragging: false`); a move that is stopped part way sends its closing changes at once.
 
 Deleting a node also removes the edges attached to it.
 
