@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.7.0
+
+The parts the Alethic studio needs to edit a graph. All are additions; nothing that 0.6.0 exports changes.
+
+### Added
+
+- **Undo and redo** — `createGraphHistory` (a store with no React) and `useGraphHistory` (the hook for a canvas).
+  - One user action is one entry: changes in the same task (a node delete and its edges), a whole drag, an animated `moveNodes` / `organize`.
+  - Selection and size are applied but not recorded; undo keeps the current ones.
+  - `updateNodeData` / `updateEdgeData`, `batch(fn, label)`, `setUnrecorded`, `reset`, `limit`, `transientDataKeys`; `peekUndo` / `peekRedo` for menu labels.
+  - `historyShortcut` and the hook's `onKeyDown`: Mod+Z, Mod+Shift+Z, Mod+Y. Nothing listens until the host attaches it; text fields keep their own undo.
+- **Node palette** — `NodePalette` (a keyboard toolbar: arrows, Home, End, Enter, Space; disabled items), `NODE_DRAG_TYPE`, `NodeDragPayload`, `setNodeDrag`, `hasNodeDrag`, `readNodeDrag` (refuses a missing, malformed, over-long, prototype-key or unaccepted payload) and `useNodeDrop` for the canvas's `onDrop` / `onDragOver`.
+- **Alethic nodes** in `@quantumwake/kgraph/ism` — `AlethicNode` / `alethicNodeTypes` for a state and the six v5 processor kinds: ports by kind, the kind, the name with rename (`AlethicNodeProvider`), and a status dot with its word.
+  - `alethicToKGraph` / `kgraphToAlethic`: a lossless mapping to and from the engine API's `Graph` and `Layout`.
+  - `checkAlethicConnection`, `connectionToAlethicEdge`, `checkAlethicAdd`, `checkAlethicName`, `alethicNameKey`, `createAlethicNode`, `renameAlethicNode`, `alethicPaletteItems`, `ALETHIC_KINDS`, `ALETHIC_LIMITS`.
+- `KGraphTheme` has two optional tokens, `success` and `warning`.
+- An `EdgeChange` `update` can carry `dragging`. A pivot drag and an animated move send `dragging: true` on their frames and `false` on the last.
+
+### Changed
+
+- A pivot drag now ends with one more `update` (the last waypoints, `dragging: false`).
+- A `moveNodes` that a new move stops part way now ends with a `position` change at its last frame (`dragging: false`), so nothing is left mid-drag.
+
 ## 0.6.0
 
 Hooks for bigger graphs. These are what [`@quantumwake/kgraph-extended`](https://github.com/quantumwake/kgraph-extended) builds on: Terraform and DOT import, collapsible groups, more layouts, and animation.
