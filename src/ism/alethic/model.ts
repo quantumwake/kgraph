@@ -189,13 +189,28 @@ export function checkAlethicName(name: string): AlethicNameProblem | null {
     return null;
 }
 
+// Cf, Variation_Selector and Other_Default_Ignorable_Code_Point together are
+// Default_Ignorable_Code_Point plus Cf plus Variation_Selector (JS has no
+// Other_Default_Ignorable_Code_Point; the rest of Default_Ignorable is in it).
+const SHOWS_NOTHING = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Variation_Selector}]/gu;
+
+/** The simple (one code point) lower case of one code point, as Go's unicode.ToLower. */
+function simpleLower(cp: string): string {
+    const full = cp.toLowerCase();
+    // Only U+0130 has a longer full mapping ("i" + U+0307); its simple one is the first code point.
+    return full.length > cp.length ? String.fromCodePoint(full.codePointAt(0)!) : full;
+}
+
 /**
- * Names that the API counts as equal: the same after Unicode NFC, lower case,
- * and with the characters that show nothing removed.
+ * Names that the API counts as equal map to the same key, as the engine
+ * makes it: NFC, simple lower case of each code point, NFC again, then the
+ * characters that show nothing (Cf, variation selectors, other default
+ * ignorables) removed. So "İstanbul" and "istanbul" are equal.
  */
 export function alethicNameKey(name: string): string {
-    // eslint-disable-next-line no-misleading-character-class -- a set of single code points, not a sequence
-    return name.normalize('NFC').toLowerCase().replace(/[\xad\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0]/g, '');
+    let lower = '';
+    for (const cp of name.normalize('NFC')) lower += simpleLower(cp);
+    return lower.normalize('NFC').replace(SHOWS_NOTHING, '');
 }
 
 /** A copy of an Alethic node with a new name (the node's data is not changed in place). */
@@ -266,16 +281,17 @@ export function alethicToKGraph(graph: AlethicGraph, layout?: AlethicLayout, opt
     return { nodes, edges: graph.routes.map(routeToEdge), prompts: graph.prompts };
 }
 
-/** A node or edge that `kgraphToAlethic` could not map. `path` names it in the kgraph lists. */
+/** A node or edge that `kgraphToAlethic` could not map. `path` names it in the kgraph lists (`nodes[i]`, `edges[i]`). */
 export interface AlethicMappingProblem {
     path: string;
-    code: 'route_not_permitted' | 'state_unknown' | 'processor_unknown';
+    /** `id_mismatch`: a node whose `id` is not the ID of its API object (it is left out). */
+    code: 'route_not_permitted' | 'state_unknown' | 'processor_unknown' | 'id_mismatch';
 }
 
 export interface KGraphToAlethicResult {
     graph: AlethicGraph;
     layout: AlethicLayout;
-    /** Edges left out of `graph.routes`, and why. Empty for a graph drawn with these nodes. */
+    /** Nodes and edges left out of the graph, and why. Empty for a graph drawn with these nodes. */
     problems: AlethicMappingProblem[];
 }
 
@@ -284,30 +300,42 @@ export interface KGraphToAlethicResult {
  * `alethicToKGraph`. Each node's API object is taken whole (with the name a
  * rename gave it). A route's `id`, `direction`, `state_id` and `processor_id`
  * come from the edge and its ends; its other fields (`start`, `condition`,
- * `check`) from `edge.data.route`. Nodes of other types are not part of the
- * graph and are left out; an edge to one is a problem.
+ * `check`) from `edge.data.route`; when the direction changed, the fields of
+ * the old direction are dropped. Nodes of other types are not part of the
+ * graph and are left out; an edge to one is a problem. A node whose `id` is
+ * not its API object's ID is left out as `id_mismatch`. It never throws.
  */
 export function kgraphToAlethic(nodes: KGraphNode[], edges: KGraphEdge[], prompts: AlethicPrompt[] = []): KGraphToAlethicResult {
     const states: AlethicState[] = [];
     const processors: AlethicProcessor[] = [];
     const positions: AlethicLayout['positions'] = [];
     const kinds = new Map<string, AlethicNodeKind>();
-    for (const n of nodes) {
+    const problems: AlethicMappingProblem[] = [];
+    const statePositions: AlethicLayout['positions'] = [];
+    const processorPositions: AlethicLayout['positions'] = [];
+    nodes.forEach((n, i) => {
         const kind = alethicNodeKind(n);
-        if (!kind) continue;
+        if (!kind) return;
+        const object = kind === 'state' ? n.data.state : n.data.processor;
+        // The node and its API object must agree on the ID, or routes and positions would name the wrong one.
+        if (object.id !== n.id) {
+            problems.push({ path: `nodes[${i}]`, code: 'id_mismatch' });
+            return;
+        }
         kinds.set(n.id, kind);
-        if (kind === 'state') states.push(n.data.state);
-        else processors.push(n.data.processor);
-    }
+        const position = { node_id: n.id, x: n.position.x, y: n.position.y };
+        if (kind === 'state') {
+            states.push(object);
+            statePositions.push(position);
+        } else {
+            processors.push(object);
+            processorPositions.push(position);
+        }
+    });
     // Layout in the graph's order: states, then processors.
-    const byId = new Map(nodes.map((n) => [n.id, n]));
-    for (const o of [...states, ...processors]) {
-        const p = byId.get(o.id)!.position;
-        positions.push({ node_id: o.id, x: p.x, y: p.y });
-    }
+    positions.push(...statePositions, ...processorPositions);
 
     const routes: AlethicRoute[] = [];
-    const problems: AlethicMappingProblem[] = [];
     edges.forEach((e, i) => {
         const s = kinds.get(e.source);
         const t = kinds.get(e.target);
@@ -332,7 +360,18 @@ export function kgraphToAlethic(nodes: KGraphNode[], edges: KGraphEdge[], prompt
         } as const;
         const same = old.id === ends.id && old.direction === ends.direction && old.state_id === ends.state_id && old.processor_id === ends.processor_id;
         // The same object when nothing changed, so a byte-for-byte compare still matches.
-        routes.push(same ? (old as AlethicRoute) : { ...old, ...ends });
+        if (same) {
+            routes.push(old as AlethicRoute);
+            return;
+        }
+        const route: Record<string, unknown> = { ...old, ...ends };
+        // `start` and `condition` are for input routes, `check` for output routes: drop the old direction's.
+        if (old.direction !== undefined && old.direction !== ends.direction) {
+            delete route.start;
+            delete route.condition;
+            delete route.check;
+        }
+        routes.push(route as AlethicRoute);
     });
 
     return { graph: { states, processors, routes, prompts }, layout: { positions }, problems };

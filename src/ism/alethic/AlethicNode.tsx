@@ -68,7 +68,7 @@ export const AlethicNodeProvider = AlethicNodeContext.Provider;
 
 /** The status a node shows: its runtime status, else "disabled" for a disabled processor, else "idle". */
 export function alethicNodeStatus(data: Record<string, any>): AlethicNodeStatus {
-    if (data.status && data.status in ALETHIC_STATUS_WORDS) return data.status;
+    if (typeof data.status === 'string' && Object.prototype.hasOwnProperty.call(ALETHIC_STATUS_WORDS, data.status)) return data.status as AlethicNodeStatus;
     if (data.processor && (data.processor as AlethicProcessor).enabled === false) return 'disabled';
     return 'idle';
 }
@@ -76,7 +76,8 @@ export function alethicNodeStatus(data: Record<string, any>): AlethicNodeStatus 
 function NameEditor({ initial, label, onDone, check }: {
     initial: string;
     label: string;
-    onDone: (name: string | null) => void;
+    /** `byKey`: Enter or Escape ended it (focus goes back); otherwise the field lost focus. */
+    onDone: (name: string | null, byKey: boolean) => void;
     check: (name: string) => string | null;
 }) {
     const [value, setValue] = useState(initial);
@@ -84,17 +85,17 @@ function NameEditor({ initial, label, onDone, check }: {
     const errorId = useId();
     const done = useRef(false);
 
-    const finish = (commit: boolean) => {
+    const finish = (commit: boolean, byKey: boolean) => {
         if (done.current) return;
         if (!commit) {
             done.current = true;
-            onDone(null);
+            onDone(null, byKey);
             return;
         }
         const name = value.trim();
         if (name === initial) {
             done.current = true;
-            onDone(null);
+            onDone(null, byKey);
             return;
         }
         const problem = check(name);
@@ -103,7 +104,7 @@ function NameEditor({ initial, label, onDone, check }: {
             return;
         }
         done.current = true;
-        onDone(name);
+        onDone(name, byKey);
     };
 
     return (
@@ -124,16 +125,16 @@ function NameEditor({ initial, label, onDone, check }: {
                     e.stopPropagation();
                     if (e.key === 'Enter') {
                         e.preventDefault();
-                        finish(true);
+                        finish(true, true);
                     } else if (e.key === 'Escape') {
                         e.preventDefault();
-                        finish(false);
+                        finish(false, true);
                     }
                 }}
                 // Leaving the field keeps a good name and drops a bad one.
                 onBlur={() => {
                     const name = value.trim();
-                    finish(name !== initial && !check(name));
+                    finish(name !== initial && !check(name), false);
                 }}
                 onMouseDown={(e) => e.stopPropagation()}
                 style={{
@@ -179,11 +180,12 @@ export function AlethicNode({ id, data, selected, type }: NodeComponentProps) {
         return ctx.checkName?.(id, next) ?? null;
     };
 
-    const done = (next: string | null) => {
+    const done = (next: string | null, byKey: boolean) => {
         setEditing(false);
         if (next !== null) ctx.onRename?.(id, next);
-        // Back to the button the edit came from.
-        queueMicrotask(() => editButton.current?.focus());
+        // After Enter or Escape, back to the button the edit came from. After a
+        // blur the user has put the focus somewhere else: leave it there.
+        if (byKey) queueMicrotask(() => editButton.current?.focus());
     };
 
     return (
