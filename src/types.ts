@@ -424,6 +424,10 @@ export interface KGraphTheme {
     text: string;
     textMuted: string;
     danger: string;
+    /** A good outcome (e.g. a status "succeeded"). Optional: falls back to the default theme. */
+    success?: string;
+    /** Needs attention (e.g. a status "stopped" or "invalid"). Optional: falls back to the default theme. */
+    warning?: string;
     fontFamily: string;
 }
 

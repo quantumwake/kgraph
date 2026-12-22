@@ -16,6 +16,8 @@ export const defaultTheme: KGraphTheme = {
     text: '#e4e4e7',
     textMuted: '#71717a',
     danger: '#f87171',
+    success: '#34d399',
+    warning: '#fbbf24',
     fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
 };
 
