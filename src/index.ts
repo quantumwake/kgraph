@@ -39,6 +39,14 @@ export type { BandItem, BandSpec, BandLayout, BandLayoutOptions, PlacedBand } fr
 export { usePersistedPositions, applyPositions, loadPositions, savePositions } from './layout/positions';
 export type { Positions, ParentOf, PersistedPositions } from './layout/positions';
 
+// ── History (undo / redo) ───────────────────────────────────────────────────
+export { createGraphHistory } from './history/history';
+export type {
+    GraphHistory, GraphHistoryOptions, GraphState, HistoryEntry, HistoryEntryKind, HistoryOp, UpdateOptions,
+} from './history/history';
+export { useGraphHistory, historyShortcut } from './history/useGraphHistory';
+export type { UseGraphHistoryResult, UseGraphHistoryOptions, HistoryShortcutOptions, HistoryAction } from './history/useGraphHistory';
+
 // ── UI ──────────────────────────────────────────────────────────────────────
 export { default as ContextMenu } from './ui/ContextMenu';
 export type { ContextMenuProps } from './ui/ContextMenu';

@@ -133,8 +133,12 @@ export type EdgeChange =
     | { type: 'select'; id: string; selected: boolean }
     | { type: 'remove'; id: string }
     | { type: 'add'; item: KGraphEdge }
-    /** Merge `patch` into the edge (path type, anchor, waypoints, …). */
-    | { type: 'update'; id: string; patch: Partial<Omit<KGraphEdge, 'id'>> };
+    /**
+     * Merge `patch` into the edge (path type, anchor, waypoints, …).
+     * `dragging` is true for the frames of a pivot drag or an animated move,
+     * and false on the last one, so a history can make the gesture one entry.
+     */
+    | { type: 'update'; id: string; patch: Partial<Omit<KGraphEdge, 'id'>>; dragging?: boolean };
 
 // ============================================================================
 // Viewport

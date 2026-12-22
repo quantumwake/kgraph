@@ -83,9 +83,14 @@ export const KGraphProvider: React.FC<KGraphProviderProps> = ({
     // In-flight animations: a new one of the same kind replaces the old.
     const cancelMoveRef = useRef<() => void>(() => {});
     const cancelViewRef = useRef<() => void>(() => {});
-    useEffect(() => () => {
-        cancelMoveRef.current();
-        cancelViewRef.current();
+    const unmountedRef = useRef(false);
+    useEffect(() => {
+        unmountedRef.current = false;
+        return () => {
+            unmountedRef.current = true;
+            cancelMoveRef.current();
+            cancelViewRef.current();
+        };
     }, []);
 
     const clampZoom = useCallback((z: number) => Math.min(Math.max(z, minZoom), maxZoom), [minZoom, maxZoom]);
@@ -200,18 +205,32 @@ export const KGraphProvider: React.FC<KGraphProviderProps> = ({
         const edgesAt = (list: typeof pivots, k: number): EdgeChange[] => list.map((p) => ({
             type: 'update', id: p.id,
             patch: { waypoints: k === 1 || !p.a || !p.b ? p.b : p.b.map((q, i) => ({ x: lerp(p.a![i].x, q.x, k), y: lerp(p.a![i].y, q.y, k) })) },
+            dragging: k < 1,
         }));
 
         const duration = options.duration ?? 0;
         if (duration > 0 && jumps.some((p) => p.a?.length)) {
-            graphRef.current.onEdgesChange?.(jumps.filter((p) => p.a?.length).map((p) => ({ type: 'update', id: p.id, patch: { waypoints: undefined } })));
+            graphRef.current.onEdgesChange?.(jumps.filter((p) => p.a?.length).map((p) => ({ type: 'update', id: p.id, patch: { waypoints: undefined }, dragging: true })));
         }
-        cancelMoveRef.current = tween(duration, (k) => {
+        let lastK = 0;
+        const frame = (k: number, last: boolean) => {
+            lastK = k;
             const g = graphRef.current;
-            if (ids.length) g.onNodesChange?.(at(k, k < 1));
-            const edgeChanges = k === 1 ? edgesAt(pivots, 1) : edgesAt(glides, k);
+            if (ids.length) g.onNodesChange?.(at(k, !last));
+            const edgeChanges = k === 1 ? edgesAt(pivots, 1) : edgesAt(glides, k).map((c) => ({ ...c, dragging: !last }));
             if (edgeChanges.length) g.onEdgesChange?.(edgeChanges);
-        });
+        };
+        const cancel = tween(duration, (k) => frame(k, k === 1));
+        cancelMoveRef.current = () => {
+            cancel();
+            // Stopped part way: end the motion where it is, so the move is not left open.
+            if (lastK > 0 && lastK < 1 && !unmountedRef.current) {
+                frame(lastK, true);
+                const cleared: EdgeChange[] = jumps.filter((p) => p.a?.length).map((p) => ({ type: 'update', id: p.id, patch: { waypoints: undefined }, dragging: false }));
+                if (cleared.length) graphRef.current.onEdgesChange?.(cleared);
+            }
+            lastK = 1;
+        };
     }, [graphRef]);
 
     // ── layout ──────────────────────────────────────────────────────────────
