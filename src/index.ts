@@ -47,6 +47,12 @@ export type {
 export { useGraphHistory, historyShortcut } from './history/useGraphHistory';
 export type { UseGraphHistoryResult, UseGraphHistoryOptions, HistoryShortcutOptions, HistoryAction } from './history/useGraphHistory';
 
+// ── Palette (drag a node kind onto the canvas) ──────────────────────────────
+export { NodePalette } from './palette/NodePalette';
+export type { NodePaletteProps, PaletteItem } from './palette/NodePalette';
+export { NODE_DRAG_TYPE, NODE_DRAG_MAX_LENGTH, setNodeDrag, hasNodeDrag, readNodeDrag, useNodeDrop } from './palette/drag';
+export type { NodeDragPayload, NodeDragRefusal, NodeDragResult, UseNodeDropOptions } from './palette/drag';
+
 // ── UI ──────────────────────────────────────────────────────────────────────
 export { default as ContextMenu } from './ui/ContextMenu';
 export type { ContextMenuProps } from './ui/ContextMenu';
