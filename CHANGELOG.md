@@ -18,12 +18,14 @@ The parts the Alethic studio needs to edit a graph. All are additions; nothing t
   - `alethicNameKey` makes the engine's key for equal names (NFC, simple lower case per code point, NFC, without Cf, variation selectors and default ignorables).
   - `checkAlethicConnection`, `connectionToAlethicEdge`, `checkAlethicAdd`, `checkAlethicName`, `alethicNameKey`, `createAlethicNode`, `renameAlethicNode`, `alethicPaletteItems`, `ALETHIC_KINDS`, `ALETHIC_LIMITS`.
 - **Keyboard use of the graph** (WCAG 2.1.1), on by default, off with `keyboardNavigation={false}`.
-  - The nodes are focusable rows of a `grid` with `aria-selected`, one Tab stop (roving tabindex), and a visible focus ring.
-  - Keys on a focused node: arrows (reading order) and Home / End move the focus; Enter / Space select (Shift, ⌘, Ctrl toggle); Shift + arrow moves the node one `snapGrid` step (one undo entry per press); C starts a connection, arrows choose the target, Enter calls `onConnect` with the pointer's payload, Escape stops.
-  - A polite live region says the mode, the target and why a target is refused (`connectionRefusalReason`, a new prop).
+  - The nodes are focusable rows of a `grid` with `aria-selected` and `aria-rowindex` in reading order, one Tab stop (roving tabindex), and a visible focus ring.
+  - The controls inside nodes are out of the tab order (`tabindex="-1"`, the old value kept in `data-kgraph-tabindex`) except in the node you are in. F2 or Enter goes into the node's controls, Escape comes back.
+  - Keys on a focused node: arrows (reading order) and Home / End move the focus; Space selects (Shift, ⌘, Ctrl toggle), Enter too on a node with no controls; Shift + arrow moves the node, or the selection it is in, one `snapGrid` step (one undo entry per press); C (or the key in its place on a non-Latin layout) starts a connection from a node with an output, arrows choose the target, O / I choose the output and input, Enter calls `onConnect` with the pointer's payload, Escape stops. While connecting, keys on a control inside a node are the control's.
+  - A polite live region says the mode, the target, the handles and why a target is refused (`connectionRefusalReason`, a new prop). `Handle` has an optional `label`, its tooltip and its name in these messages.
   - The focus moves by itself only when the focused node is removed: then to the canvas.
   - New props `ariaLabel` and `nodeLabel`; new optional `KGraphNode.ariaLabel`.
   - In `@quantumwake/kgraph/ism`: `describeAlethicConnection` and `alethicConnectionMessage` give the sentence for a refused route.
+- `kgraphToAlethic` passes a processor of a kind it does not know through unchanged, with its routes, and lists it as a problem `kind_unknown` (before, it and its routes were lost). `checkAlethicConnection` refuses a new route to one with `kind_unknown`; `checkAlethicAdd` counts them. `isUnknownAlethicKind` tells such a node.
 - `AlethicNode` draws a read-only card for a processor kind it does not know: its kind name and "Unknown kind".
 - `KGraphTheme` has two optional tokens, `success` and `warning`.
 - An `EdgeChange` `update` can carry `dragging`. A pivot drag and an animated move send `dragging: true` on their frames and `false` on the last.
@@ -32,7 +34,7 @@ The parts the Alethic studio needs to edit a graph. All are additions; nothing t
 
 - A pivot drag now ends with one more `update`: the same waypoints as the last frame, with `dragging: false`.
 - A `moveNodes` (or animated `organize`) that a new move stops, or that is stopped by the canvas unmounting, now sends its closing changes synchronously at that moment: every node and pivot it had sent with `dragging: true` gets one more change with `dragging: false` where it was. This also applies when it is stopped before its first frame (pivots that jump are sent before it).
-- With `keyboardNavigation` on (the default), the canvas is out of the tab order when it has nodes (Tab goes to a node; the canvas still takes focus on a click), node wrappers have `role="row"`, `tabindex` and an inner `role="gridcell"`, and the canvas has `role="group"` and a hidden live region. Arrow keys on a focused node move the focus; before, they did nothing.
+- With `keyboardNavigation` on (the default), the canvas is out of the tab order when it has nodes (Tab goes to a node; the canvas still takes focus on a click), node wrappers have `role="row"`, `tabindex` and an inner `role="gridcell"`, and the canvas has `role="group"` and a hidden live region. Arrow keys on a focused node move the focus; before, they did nothing. Controls inside nodes leave the tab order (see above). `keyboardNavigation={false}` gives the 0.6.0 DOM exactly.
 - A node or edge `type` is looked up in `nodeTypes` / `edgeTypes` only as an own key, so a type such as `constructor` or `toString` falls back to the default component.
 
 ## 0.6.0

@@ -343,11 +343,11 @@ const h = useGraphHistory(start, { transientDataKeys: ALETHIC_TRANSIENT_DATA_KEY
 const { graph, layout, problems } = kgraphToAlethic(h.nodes, h.edges, start.prompts);  // PUT …/graph and …/graph/layout
 ```
 
-- **Mapping.** A state or processor is a node (`type` `'state'` / `'processor'`, the API object whole in `data.state` / `data.processor`); a route is an edge (`input`: state → processor, `output`: processor → state, the route in `data.route`); prompts pass through. `kgraphToAlethic(alethicToKGraph(g, l))` gives back the same graph, byte for byte, and the same positions. Nodes of other types are left out; an edge it cannot map, or a node whose `id` is not its API object's ID (`id_mismatch`), is listed in `problems`. It never throws. A route whose direction changed drops `start` / `condition` / `check` of the old direction.
+- **Mapping.** A state or processor is a node (`type` `'state'` / `'processor'`, the API object whole in `data.state` / `data.processor`); a route is an edge (`input`: state → processor, `output`: processor → state, the route in `data.route`); prompts pass through. `kgraphToAlethic(alethicToKGraph(g, l))` gives back the same graph, byte for byte, and the same positions. Nodes of other types are left out; an edge it cannot map, or a node whose `id` is not its API object's ID (`id_mismatch`), is listed in `problems`. A processor of a kind this version does not know is **not** left out: it and its routes pass through unchanged, and each is listed as `kind_unknown` for the host to show. It never throws. A route whose direction changed drops `start` / `condition` / `check` of the old direction.
 - **Names.** Pencil button or double-click, Enter keeps, Escape drops, leaving the field keeps a valid name. `checkAlethicName` refuses what the API refuses (`field_missing`, `text_too_long`, `name_invalid`); `checkName` adds your own (uniqueness — `alethicNameKey` gives the engine's key for equal names: NFC, simple lower case per code point, without the characters that show nothing; "İstanbul" equals "istanbul"). After Enter or Escape the focus goes back to the pencil; after a blur it stays where the user put it. Without `onRename` the names are read only.
-- **Connections.** `checkAlethicConnection` refuses, with the API's codes: `route_not_permitted` (state → state, processor → processor, into a file source, out of a table sink, to itself), `route_duplicate`, `join_inputs_too_many`, `graph_cycle`, `list_too_long` (5,000 routes), `node_unknown`. `checkAlethicAdd` refuses a 1,001st state or processor.
+- **Connections.** `checkAlethicConnection` refuses, with the API's codes: `route_not_permitted` (state → state, processor → processor, into a file source, out of a table sink, to itself), `route_duplicate`, `join_inputs_too_many`, `graph_cycle`, `list_too_long` (5,000 routes), `node_unknown`, and `kind_unknown` (a new route to a processor of an unknown kind: its rules are not known here). `checkAlethicAdd` refuses a 1,001st state or processor, unknown kinds counted.
 - **Status.** `data.status` (`idle`, `queued`, `running`, `succeeded`, `failed`, `stopped`, `disabled`, `invalid`) and `data.statusLabel`; a processor with `enabled: false` shows `disabled`. Set them with `setUnrecorded` so undo does not touch them.
-- **Unknown kind.** A processor whose kind this version does not know (from a newer engine) gets a read-only card with its kind name and "Unknown kind", and both ports, so its routes still draw.
+- **Unknown kind.** A processor whose kind this version does not know (from a newer engine) gets a read-only card with its kind name and "Unknown kind", and both ports, so its routes still draw. `isUnknownAlethicKind(node)` tells such a node.
 - **Keyboard connect.** Pass `connectionRefusalReason={(c) => describeAlethicConnection(c, h.nodes, h.edges)}` so a keyboard user hears why a route is refused; `alethicConnectionMessage(code)` gives the sentence for one code.
 - **Palette.** `alethicPaletteItems()` gives the seven items for `NodePalette`; a drop's `payload.data.kind` goes to `createAlethicNode(kind, { id, name, position })`. IDs are the host's to make (UUID version 7).
 
@@ -503,24 +503,35 @@ Keys go to the canvas that was last clicked, so two canvases on one page don't i
 
 ### Keyboard
 
-Everything the pointer does to nodes, the keyboard does too (WCAG 2.1.1). The nodes are rows of a `grid`, each with `aria-selected`; the canvas has one Tab stop, the last focused node (at first, the first node in reading order).
+Everything the pointer does to nodes, the keyboard does too (WCAG 2.1.1). The nodes are rows of a `grid` (`aria-rowcount`), each with `aria-selected` and `aria-rowindex` in reading order. The canvas is **one Tab stop**: the last focused node (at first, the first node in reading order). Controls inside the nodes (buttons, fields, links) are out of the tab order until you go into their node.
 
 | Key (on a focused node) | Does |
 |---|---|
 | Tab / Shift+Tab | Into the graph (to its tab stop) / out of it |
 | → ↓ · ← ↑ | Next · previous node in reading order: top to bottom, then left to right (left to right, then top to bottom when `layoutOptions.direction` is `LR` / `RL`). No wrap |
 | Home · End | First · last node |
-| Enter / Space | Select the node (with Shift, ⌘ or Ctrl: toggle it in the selection) |
-| Shift + arrow | Move the node (and its children) by one `snapGrid` step: one `position` change with `dragging: false`, so one undo entry per press |
-| C | Start a connection from the node (needs `onConnect` and `nodesConnectable`) |
+| Space | Select the node (with Shift, ⌘ or Ctrl: toggle it in the selection) |
+| Enter | Go into the node's controls; a node with no controls is selected, as with Space (Shift+Enter: toggle) |
+| F2 | Go into the node's controls (or say that it has none) |
+| Shift + arrow | Move the node by one `snapGrid` step, or the whole selection when the node is in it (children ride along), as a drag does: one `position` change per node with `dragging: false`, so one undo entry per press |
+| C | Start a connection from the node (needs `onConnect`, `nodesConnectable` and an output, as for the pointer). On a non-Latin layout the key in the place of C |
 | — then → ↓ ← ↑ Home End | Choose the target node; a refused target has a dashed red ring, an allowed one a dashed accent ring |
-| — then Enter | Connect: `onConnect` gets `{ source, sourceHandle, target, targetHandle }`, as from a pointer (the source's output and the target's input nearest each other) |
+| — then O · Shift+O | Next · previous output of the source (the first at the start) |
+| — then I · Shift+I | Next · previous input of the target (at first the one nearest the output) |
+| — then Enter | Connect: `onConnect` gets `{ source, sourceHandle, target, targetHandle }`, as from a pointer |
 | — then Escape | Stop connecting (leaving the canvas also stops it) |
 | ⌫ / Delete, Mod+A, Escape | As above |
 
-- A polite live region (`role="status"`) says what happens: "Connecting from rows…", "Target step. Press Enter to connect.", "Target files. Cannot connect: …", "Connected rows to step.". A target that `isValidConnection` refuses is refused, with the reason from `connectionRefusalReason` (for Alethic graphs, `describeAlethicConnection`), else a general one. A target with no input, or a source with no output, is refused with that reason.
-- The focus ring is drawn on the node's wrapper. The focus never moves by itself when the graph changes, except when the focused node is removed: then it goes to the canvas, and the tab stop to the first node.
-- `keyboardNavigation={false}` gives back the 0.6.0 DOM: no roles, nodes not focusable, the canvas in the tab order.
+| Key (on a control inside a node) | Does |
+|---|---|
+| Tab / Shift+Tab | Through the node's controls, then on out of the canvas / back to the node |
+| Escape | Back to the node (unless the control used the key itself, e.g. a field that cancels an edit, or an open menu) |
+| Any other key | The control's: Enter presses a button, also while connecting |
+
+- **Controls.** The canvas sets `tabindex="-1"` on the focusable elements of every node but the one you are in, and gives the old value back when you go in (it keeps it in `data-kgraph-tabindex`). This works for any node component, also for a control that appears later (a field that opens). A control that has `tabIndex={-1}` itself stays out. A click on a control goes into its node too.
+- **Live region.** A polite `role="status"` says what happens: "Connecting from rows…", "Target step. Press Enter to connect.", "Target files. Cannot connect: …", "Connected rows to step.". With more than one output or input it names the handle, "output first output (1 of 2; O for the next)": its `label` (a new optional `Handle` prop, also its tooltip), else its id. A target that `isValidConnection` refuses is refused, with the reason from `connectionRefusalReason` (for Alethic graphs, `describeAlethicConnection`), else a general one. A target with no input is refused with that reason.
+- **Focus.** The focus ring is drawn on the node's wrapper (not after a click). The focus never moves by itself when the graph changes, except when the focused node is removed: then it goes to the canvas, and the tab stop to the first node.
+- `keyboardNavigation={false}` gives back the 0.6.0 DOM exactly (a test compares it): no roles, no outline styles, nodes and their controls as the components make them, the canvas in the tab order.
 
 ## Examples
 
@@ -568,7 +579,7 @@ Short, exact rules for generating kgraph code:
 - **Imperative API** (`organize`, `fitView`, `moveNodes`, `setViewport`, …) comes from `useKGraph()`, which only works in components rendered **inside** `<KGraphCanvas>` (pass them as children).
 - **Layout without a canvas:** `layoutGraph(nodes.map(n => ({ id, width, height })), edges, { direction })` is pure and returns `{ positions, waypoints, width, height }`.
 - **Undo / redo:** use `useGraphHistory({ nodes, edges })` instead of your own `useState`, and pass its `nodes`, `edges`, `onNodesChange`, `onEdgesChange` to the canvas. Put `onKeyDown` on a wrapper element for the shortcuts.
-- **Keyboard:** leave `keyboardNavigation` on. Give nodes a name (`data.label`, `node.ariaLabel` or `nodeLabel`) and, with `isValidConnection`, a `connectionRefusalReason`. Don't put `tabIndex` on node roots; the canvas manages it.
+- **Keyboard:** leave `keyboardNavigation` on. Give nodes a name (`data.label`, `node.ariaLabel` or `nodeLabel`) and, with `isValidConnection`, a `connectionRefusalReason`. Don't put `tabIndex` on node roots, and don't manage the tab order of controls inside nodes: the canvas does (F2 / Enter go in, Escape comes out). Name handles with `label` when a node has more than one input or output.
 - **Palette drops:** `NodePalette` + `useNodeDrop({ onDropNode })` → `onDrop` / `onDragOver` on the canvas. Never `JSON.parse` the drop yourself; `readNodeDrag` checks it.
 - **Types to reach for:** `KGraphNode`, `KGraphEdge`, `NodeChange`, `EdgeChange`, `NodeComponentProps`, `EdgeComponentProps`, `OrganizeOptions`, `LayoutFunction`, `KGraphTheme`, `GraphHistory`, `PaletteItem`, `NodeDragPayload`.
 - The full public surface is [`src/index.ts`](./src/index.ts); every type is documented in [`src/types.ts`](./src/types.ts).
