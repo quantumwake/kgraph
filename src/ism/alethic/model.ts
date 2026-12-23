@@ -154,6 +154,26 @@ export function alethicNodeKind(node: Pick<KGraphNode, 'type' | 'data'>): Alethi
     return undefined;
 }
 
+/**
+ * What an Alethic node is to the API: a state, or a processor of any kind,
+ * also one this version does not know (from a newer engine). Undefined for
+ * any other node.
+ */
+function alethicRole(node: Pick<KGraphNode, 'type' | 'data'>): 'state' | 'processor' | undefined {
+    if (node.type === ALETHIC_STATE_TYPE && isObject(node.data?.state)) return 'state';
+    if (node.type === ALETHIC_PROCESSOR_TYPE && isObject(node.data?.processor)) return 'processor';
+    return undefined;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** True for a processor node whose kind this version does not know. Its API object passes through unchanged. */
+export function isUnknownAlethicKind(node: Pick<KGraphNode, 'type' | 'data'>): boolean {
+    return alethicRole(node) === 'processor' && !alethicNodeKind(node);
+}
+
 /** The API object of an Alethic node. */
 export function alethicObject(node: Pick<KGraphNode, 'type' | 'data'>): AlethicState | AlethicProcessor | undefined {
     const kind = alethicNodeKind(node);
@@ -284,8 +304,12 @@ export function alethicToKGraph(graph: AlethicGraph, layout?: AlethicLayout, opt
 /** A node or edge that `kgraphToAlethic` could not map. `path` names it in the kgraph lists (`nodes[i]`, `edges[i]`). */
 export interface AlethicMappingProblem {
     path: string;
-    /** `id_mismatch`: a node whose `id` is not the ID of its API object (it is left out). */
-    code: 'route_not_permitted' | 'state_unknown' | 'processor_unknown' | 'id_mismatch';
+    /**
+     * `id_mismatch`: a node whose `id` is not the ID of its API object (it is left out).
+     * `kind_unknown`: a processor of a kind this version does not know. It is NOT left
+     * out: it and its routes pass through unchanged. Show it; do not let it be edited.
+     */
+    code: 'route_not_permitted' | 'state_unknown' | 'processor_unknown' | 'id_mismatch' | 'kind_unknown';
 }
 
 export interface KGraphToAlethicResult {
@@ -303,20 +327,23 @@ export interface KGraphToAlethicResult {
  * `check`) from `edge.data.route`; when the direction changed, the fields of
  * the old direction are dropped. Nodes of other types are not part of the
  * graph and are left out; an edge to one is a problem. A node whose `id` is
- * not its API object's ID is left out as `id_mismatch`. It never throws.
+ * not its API object's ID is left out as `id_mismatch`. A processor of a kind
+ * this version does not know passes through unchanged with its routes, and is
+ * listed as `kind_unknown`. It never throws.
  */
 export function kgraphToAlethic(nodes: KGraphNode[], edges: KGraphEdge[], prompts: AlethicPrompt[] = []): KGraphToAlethicResult {
     const states: AlethicState[] = [];
     const processors: AlethicProcessor[] = [];
     const positions: AlethicLayout['positions'] = [];
-    const kinds = new Map<string, AlethicNodeKind>();
+    const kinds = new Map<string, 'state' | 'processor'>();
     const problems: AlethicMappingProblem[] = [];
     const statePositions: AlethicLayout['positions'] = [];
     const processorPositions: AlethicLayout['positions'] = [];
     nodes.forEach((n, i) => {
-        const kind = alethicNodeKind(n);
+        const kind = alethicRole(n);
         if (!kind) return;
         const object = kind === 'state' ? n.data.state : n.data.processor;
+        if (kind === 'processor' && !alethicNodeKind(n)) problems.push({ path: `nodes[${i}]`, code: 'kind_unknown' });
         // The node and its API object must agree on the ID, or routes and positions would name the wrong one.
         if (object.id !== n.id) {
             problems.push({ path: `nodes[${i}]`, code: 'id_mismatch' });
@@ -404,8 +431,9 @@ export type AlethicAddProblem = 'list_too_long';
 export function checkAlethicAdd(kind: AlethicNodeKind, nodes: KGraphNode[]): AlethicAddProblem | null {
     let count = 0;
     for (const n of nodes) {
-        const k = alethicNodeKind(n);
-        if (k && (k === 'state') === (kind === 'state')) count++;
+        // Processors of an unknown kind count too: the API's limit is on all of them.
+        const role = alethicRole(n);
+        if (role && (role === 'state') === (kind === 'state')) count++;
     }
     const max = kind === 'state' ? ALETHIC_LIMITS.states : ALETHIC_LIMITS.processors;
     return count >= max ? 'list_too_long' : null;
@@ -414,6 +442,7 @@ export function checkAlethicAdd(kind: AlethicNodeKind, nodes: KGraphNode[]): Ale
 /** Why a connection is refused, with the API's codes where it has one. */
 export type AlethicConnectionProblem =
     | 'node_unknown'          // an end is not an Alethic node
+    | 'kind_unknown'          // an end is a processor of a kind this version does not know
     | 'route_not_permitted'   // state→state, processor→processor, into a file source, out of a table sink, or to itself
     | 'route_duplicate'       // the same state and processor in the same direction
     | 'join_inputs_too_many'  // a third input to a join
@@ -428,16 +457,18 @@ export function checkAlethicConnection(connection: KGraphConnection, nodes: KGra
     const byId = new Map(nodes.map((n) => [n.id, n]));
     const source = byId.get(connection.source);
     const target = byId.get(connection.target);
-    const s = source && alethicNodeKind(source);
-    const t = target && alethicNodeKind(target);
-    if (!s || !t) return 'node_unknown';
+    if (!source || !target || !alethicRole(source) || !alethicRole(target)) return 'node_unknown';
+    // Its ports and rules are not known here, so a new route to it is not checked but refused.
+    if (isUnknownAlethicKind(source) || isUnknownAlethicKind(target)) return 'kind_unknown';
+    const s = alethicNodeKind(source)!;
+    const t = alethicNodeKind(target)!;
     if (connection.source === connection.target || (s === 'state') === (t === 'state')) return 'route_not_permitted';
     if (!ALETHIC_KINDS[s].output || !ALETHIC_KINDS[t].input) return 'route_not_permitted';
 
     const routes = edges.filter((e) => {
         const a = byId.get(e.source);
         const b = byId.get(e.target);
-        return a && b && alethicNodeKind(a) && alethicNodeKind(b);
+        return a && b && alethicRole(a) && alethicRole(b);
     });
     if (routes.some((e) => e.source === connection.source && e.target === connection.target)) return 'route_duplicate';
     const maxInputs = ALETHIC_KINDS[t].maxInputs;
@@ -465,6 +496,7 @@ export function checkAlethicConnection(connection: KGraphConnection, nodes: KGra
 
 const CONNECTION_MESSAGES: Record<AlethicConnectionProblem, string> = {
     node_unknown: 'One end is not a state or a processor.',
+    kind_unknown: 'One end is a processor of a kind this editor does not know, so its routes cannot be changed here.',
     route_not_permitted: 'A route joins one state and one processor, never goes into a file source and never comes out of a table sink.',
     route_duplicate: 'This state and processor already have a route in this direction.',
     join_inputs_too_many: 'A join has at most two inputs.',
