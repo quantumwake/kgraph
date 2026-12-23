@@ -15,7 +15,14 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
-    "noEmit": true
+    "noEmit": true,
+    // The a11y tests render the examples, which import the package by name (vitest.config.ts maps the same).
+    "paths": {
+      "@quantumwake/kgraph": ["./src/index.ts"],
+      "@quantumwake/kgraph/ism": ["./src/ism/index.ts"],
+      "@quantumwake/kgraph/mermaid": ["./src/mermaid/index.ts"],
+      "mermaid": ["./test/stubs/mermaid.ts"]
+    }
   },
   "include": ["src", "test", "*.config.ts"]
 }

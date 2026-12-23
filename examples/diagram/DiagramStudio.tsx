@@ -236,6 +236,7 @@ function SourcePanel({ diagram, onSample }: { diagram: MermaidDiagram; onSample:
                 <button style={tabStyle(tab === 'preview')} onClick={() => setTab('preview')}>Mermaid preview</button>
                 <span style={{ flex: 1 }} />
                 <select
+                    aria-label="Load a sample"
                     defaultValue=""
                     onChange={(e) => { if (e.target.value) onSample(SAMPLES[e.target.value]); e.target.value = ''; }}
                     style={{ ...small, background: '#18181b' }}
@@ -251,6 +252,7 @@ function SourcePanel({ diagram, onSample }: { diagram: MermaidDiagram; onSample:
 
             {tab === 'source' ? (
                 <textarea
+                    aria-label="Mermaid source"
                     value={diagram.text}
                     onChange={(e) => diagram.setText(e.target.value)}
                     spellCheck={false}

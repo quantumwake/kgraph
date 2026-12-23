@@ -85,6 +85,8 @@ export interface KGraphNode {
     parentId?: string;
     /** Merged into the node's wrapper (e.g. `zIndex`, `pointerEvents: 'none'`). */
     style?: React.CSSProperties;
+    /** The node's accessible name (default: from its content). Also used in keyboard-connect messages. */
+    ariaLabel?: string;
 }
 
 export interface KGraphEdge {
@@ -133,8 +135,12 @@ export type EdgeChange =
     | { type: 'select'; id: string; selected: boolean }
     | { type: 'remove'; id: string }
     | { type: 'add'; item: KGraphEdge }
-    /** Merge `patch` into the edge (path type, anchor, waypoints, …). */
-    | { type: 'update'; id: string; patch: Partial<Omit<KGraphEdge, 'id'>> };
+    /**
+     * Merge `patch` into the edge (path type, anchor, waypoints, …).
+     * `dragging` is true for the frames of a pivot drag or an animated move,
+     * and false on the last one, so a history can make the gesture one entry.
+     */
+    | { type: 'update'; id: string; patch: Partial<Omit<KGraphEdge, 'id'>>; dragging?: boolean };
 
 // ============================================================================
 // Viewport
@@ -275,6 +281,8 @@ export interface HandleProps {
     id: string;
     type: HandleType;
     position: HandlePosition;
+    /** The handle's name: its tooltip, and what keyboard-connect messages call it (default: its id). */
+    label?: string;
     style?: React.CSSProperties;
     className?: string;
 }
@@ -327,6 +335,11 @@ export interface KGraphCanvasProps {
     onConnect?: (connection: KGraphConnection) => void;
     /** Veto a connection before `onConnect` fires. */
     isValidConnection?: (connection: KGraphConnection) => boolean;
+    /**
+     * Why `isValidConnection` refused a connection, in words — read out to a
+     * keyboard user who chose that target (default: a general message).
+     */
+    connectionRefusalReason?: (connection: KGraphConnection) => string | null | undefined;
     onNodeClick?: (event: React.MouseEvent, node: KGraphNode) => void;
     onEdgeClick?: (event: React.MouseEvent, edge: KGraphEdge) => void;
     onPaneClick?: (event: React.MouseEvent) => void;
@@ -363,6 +376,18 @@ export interface KGraphCanvasProps {
     elementsSelectable?: boolean;
     /** Delete/Backspace removes the selection, Mod+A selects all, Escape clears (default true). */
     keyboardShortcuts?: boolean;
+    /**
+     * Use the graph without a pointer (default true): nodes are focusable
+     * rows of a grid (one Tab stop, arrow keys / Home / End move in reading
+     * order), Enter / Space select, Shift + arrow moves by one grid step, C
+     * starts a connection (arrows choose the target, Enter connects, Escape
+     * stops), with messages in a polite live region.
+     */
+    keyboardNavigation?: boolean;
+    /** The accessible name of the graph (default "Graph"). */
+    ariaLabel?: string;
+    /** A node's name in keyboard messages (default: `ariaLabel`, `data.label`, then its content). */
+    nodeLabel?: (node: KGraphNode) => string;
     /** Frame the graph once its nodes are measured; pass options to tune it. */
     fitView?: boolean | FitViewOptions;
     showMiniMap?: boolean;
@@ -420,6 +445,10 @@ export interface KGraphTheme {
     text: string;
     textMuted: string;
     danger: string;
+    /** A good outcome (e.g. a status "succeeded"). Optional: falls back to the default theme. */
+    success?: string;
+    /** Needs attention (e.g. a status "stopped" or "invalid"). Optional: falls back to the default theme. */
+    warning?: string;
     fontFamily: string;
 }
 

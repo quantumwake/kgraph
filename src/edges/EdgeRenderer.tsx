@@ -6,6 +6,9 @@ import { useCanvasInternals, useKGraphContext } from '../core/KGraphProvider';
 import { useKGraphTheme } from '../theme';
 import DefaultEdge from './DefaultEdge';
 
+/** Own keys only: an edge type named "constructor" or "toString" is not a component. */
+const has = (map: object, key: string) => Object.prototype.hasOwnProperty.call(map, key);
+
 /** Canvas callbacks for edges — stable for the canvas's lifetime. */
 export interface EdgeEvents {
     onClick: (event: React.MouseEvent, edge: KGraphEdge) => void;
@@ -75,7 +78,7 @@ const EdgeRenderer = memo(function EdgeRenderer({
                     waypoints: edge.waypoints,
                 });
                 const type = edge.type ?? defaultEdgeOptions?.type ?? 'default';
-                const Component = edgeTypes[type] ?? edgeTypes.default ?? DefaultEdge;
+                const Component = (has(edgeTypes, type) ? edgeTypes[type] : undefined) ?? (has(edgeTypes, 'default') ? edgeTypes.default : undefined) ?? DefaultEdge;
 
                 return (
                     <g

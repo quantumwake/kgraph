@@ -103,6 +103,10 @@ That gives you pan, zoom, drag (of the whole selection), snap-to-grid, selection
 - **ReactFlow-compatible API** — `applyNodeChanges`, `applyEdgeChanges`, `getBezierPath`, `getSmoothStepPath`, …
 - **Custom nodes & edges**, **theming**, **minimap**, **dot grid**, **drag & drop**, **multi-select**, **snap-to-grid**
 - **Nested nodes & animated layout** — `parentId` groups, pluggable `LayoutFunction`s, eased `organize({ animate })`
+- **Undo & redo** — `useGraphHistory` / `createGraphHistory` record the change stream: a drag is one entry, a delete with its edges is one entry
+- **Keyboard** — focusable nodes (one Tab stop, arrows in reading order), select with Enter / Space, move with Shift + arrows, connect with C, a live region that says what happens and why a connection is refused; axe-checked examples
+- **Node palette** — `NodePalette` and a typed, checked drag payload (`NODE_DRAG_TYPE`, `useNodeDrop`); keyboard users add a node with Enter
+- **Alethic nodes** — opt-in `@quantumwake/kgraph/ism`: editable cards for the Alethic v5 kinds and a lossless mapping to and from the engine API's graph
 - **Fully typed** — TypeScript declarations for ESM and CJS
 
 ## Anchors: where edges attach
@@ -261,6 +265,92 @@ function Editor({ source }: { source: string }) {
 
 The pieces are exported on their own too. `parseFlowchart` / `tryParseFlowchart` and `serializeFlowchart` convert between text and the `FlowGraph` model. `MermaidNode`, `MermaidSubgraph` and `MermaidEdge` render it, and `nodeStyles`, `ensurePositions` and `subgraphFrames` are the helpers. Other diagram types (sequence, class, state) are not supported yet.
 
+## Undo & redo
+
+`useGraphHistory` holds the graph and records each change the canvas sends. One action is one entry:
+
+- changes in the same task group (a node delete and the removal of its edges);
+- a drag is one entry, from the first frame with `dragging: true` to the last with `dragging: false` (nodes, edge pivots, and animated `moveNodes` / `organize`);
+- selection and measurement are applied but never recorded, and undo keeps the current selection and sizes.
+
+```tsx
+import { KGraphCanvas, useGraphHistory } from '@quantumwake/kgraph';
+
+const h = useGraphHistory({ nodes: initialNodes, edges: initialEdges }, { limit: 100 });
+
+<div onKeyDown={h.onKeyDown}>                {/* Mod+Z, Mod+Shift+Z, Mod+Y — only if you attach it */}
+  <button disabled={!h.canUndo} onClick={h.undo}>Undo {h.nextUndo?.label ?? h.nextUndo?.kind}</button>
+  <KGraphCanvas nodes={h.nodes} edges={h.edges} onNodesChange={h.onNodesChange} onEdgesChange={h.onEdgesChange}
+    onConnect={(c) => h.onEdgesChange([{ type: 'add', item: { id: makeId(), ...c } }])} />
+</div>
+```
+
+- `h.history.updateNodeData(id, patchOrFn, { label })` / `updateEdgeData` — a data edit as one entry.
+- `h.history.batch(fn, label)` — everything `fn` changes as one entry.
+- `h.history.setUnrecorded(fn)` — a change that is not the user's (a status from a server); it is not undone.
+- `transientDataKeys: ['status']` — `data` keys that undo and redo never put back.
+- `h.history.reset(nodes, edges)` — load another graph and forget the history.
+- `h.history.endDrag()` — end a drag whose sender never sent `dragging: false` (the canvas always does, also when a move is stopped or the canvas unmounts). `canUndo` / `canRedo` are false while a drag is open.
+
+The store is plain TypeScript (`createGraphHistory`, no React): a host can own it outside React and pass it to `useGraphHistory(store)`. Shortcuts are never global — `historyShortcut(event)` maps a key event to `'undo' | 'redo' | null`, and leaves text fields their own undo. Undo and redo return `false` when there is nothing to do or while a drag is in progress. An `add` whose id is already there, and changes to unknown ids, are ignored.
+
+## Node palette
+
+```tsx
+import { KGraphCanvas, NodePalette, useNodeDrop } from '@quantumwake/kgraph';
+
+const items = [
+  { type: 'task', label: 'Transform', group: 'Steps', data: { category: 'transform' } },
+  { type: 'task', label: 'Filter', group: 'Steps', data: { category: 'filter' }, disabled: true },
+];
+const drop = useNodeDrop({
+  accept: (p) => p.type === 'task',
+  onDropNode: (p, position) => addNode({ id: makeId(), type: p.type, position, data: { label: p.label, ...p.data } }),
+});
+
+<KGraphCanvas … onDrop={drop.onDrop} onDragOver={drop.onDragOver}>
+  <NodePalette items={items} onActivate={(item) => addNodeAtCentre(item)} style={{ position: 'absolute', top: 10, left: 10 }} />
+</KGraphCanvas>
+```
+
+- `NodePalette` is a vertical toolbar: one item in the tab order, arrow keys / Home / End move, Enter or Space calls `onActivate`. **Give `onActivate`**: it is the only way to add a node without a pointer drag, so without it a keyboard user cannot add one. A `disabled` item stays focusable and announced but neither drags nor activates. Colours come from the canvas theme, or its `theme` prop outside a canvas.
+- The payload `NodeDragPayload { type, label?, data? }` travels as JSON under `NODE_DRAG_TYPE` (`application/kgraph-node`). `setNodeDrag` writes it; `readNodeDrag` reads it and refuses anything else: no payload, not JSON, the wrong shape, a `__proto__` / `constructor` / `prototype` key in `data`, a `type` that `Object.prototype` has (`toString`, `constructor`, …), longer than `NODE_DRAG_MAX_LENGTH`, or refused by your `accept`. Build your own palette on those two if you like.
+
+## Alethic nodes (`@quantumwake/kgraph/ism`)
+
+Editable cards for the Alethic v5 graph: a state and the six processor kinds (`llm`, `join`, `expression`, `wasm`, `file_source`, `table_sink`). Each card has the ports its kind allows (`in` left, `out` right; no input on a file source, no output on a table sink), the kind, the name, and a status dot with its word. Colours come from the canvas theme (`success` / `warning` are new optional tokens).
+
+```tsx
+import {
+  AlethicNodeProvider, alethicNodeTypes, alethicPaletteItems, alethicToKGraph, kgraphToAlethic,
+  checkAlethicConnection, describeAlethicConnection, connectionToAlethicEdge, createAlethicNode, renameAlethicNode, ALETHIC_TRANSIENT_DATA_KEYS,
+} from '@quantumwake/kgraph/ism';
+
+const start = alethicToKGraph(draft.graph, draft.layout);      // { nodes, edges, prompts }
+const h = useGraphHistory(start, { transientDataKeys: ALETHIC_TRANSIENT_DATA_KEYS });
+
+<AlethicNodeProvider value={{
+  onRename: (id, name) => h.history.updateNodeData(id, () => renameAlethicNode(nodeOf(id), name).data, { label: 'rename' }),
+  checkName: (id, name) => (nameTaken(id, name) ? 'Another state or processor has this name.' : null),
+}}>
+  <KGraphCanvas nodes={h.nodes} edges={h.edges} nodeTypes={alethicNodeTypes}
+    onNodesChange={h.onNodesChange} onEdgesChange={h.onEdgesChange}
+    isValidConnection={(c) => !checkAlethicConnection(c, h.nodes, h.edges)}
+    connectionRefusalReason={(c) => describeAlethicConnection(c, h.nodes, h.edges)}
+    onConnect={(c) => { const e = connectionToAlethicEdge(c, uuidv7(), h.nodes, h.edges); if (e) h.onEdgesChange([{ type: 'add', item: e }]); }} />
+</AlethicNodeProvider>
+
+const { graph, layout, problems } = kgraphToAlethic(h.nodes, h.edges, start.prompts);  // PUT …/graph and …/graph/layout
+```
+
+- **Mapping.** A state or processor is a node (`type` `'state'` / `'processor'`, the API object whole in `data.state` / `data.processor`); a route is an edge (`input`: state → processor, `output`: processor → state, the route in `data.route`); prompts pass through. `kgraphToAlethic(alethicToKGraph(g, l))` gives back the same graph, byte for byte, and the same positions. Nodes of other types are left out; an edge it cannot map, or a node whose `id` is not its API object's ID (`id_mismatch`), is listed in `problems`. A processor of a kind this version does not know is **not** left out: it and its routes pass through unchanged, and each is listed as `kind_unknown` for the host to show. It never throws. A route whose direction changed drops `start` / `condition` / `check` of the old direction.
+- **Names.** Pencil button or double-click, Enter keeps, Escape drops, leaving the field keeps a valid name. `checkAlethicName` refuses what the API refuses (`field_missing`, `text_too_long`, `name_invalid`); `checkName` adds your own (uniqueness — `alethicNameKey` gives the engine's key for equal names: NFC, simple lower case per code point, without the characters that show nothing; "İstanbul" equals "istanbul"). After Enter or Escape the focus goes back to the pencil; after a blur it stays where the user put it. Without `onRename` the names are read only.
+- **Connections.** `checkAlethicConnection` refuses, with the API's codes: `route_not_permitted` (state → state, processor → processor, into a file source, out of a table sink, to itself), `route_duplicate`, `join_inputs_too_many`, `graph_cycle`, `list_too_long` (5,000 routes), `node_unknown`, and `kind_unknown` (a new route to a processor of an unknown kind: its rules are not known here). `checkAlethicAdd` refuses a 1,001st state or processor, unknown kinds counted.
+- **Status.** `data.status` (`idle`, `queued`, `running`, `succeeded`, `failed`, `stopped`, `disabled`, `invalid`) and `data.statusLabel`; a processor with `enabled: false` shows `disabled`. Set them with `setUnrecorded` so undo does not touch them.
+- **Unknown kind.** A processor whose kind this version does not know (from a newer engine) gets a read-only card with its kind name and "Unknown kind", and both ports, so its routes still draw. `isUnknownAlethicKind(node)` tells such a node.
+- **Keyboard connect.** Pass `connectionRefusalReason={(c) => describeAlethicConnection(c, h.nodes, h.edges)}` so a keyboard user hears why a route is refused; `alethicConnectionMessage(code)` gives the sentence for one code.
+- **Palette.** `alethicPaletteItems()` gives the seven items for `NodePalette`; a drop's `payload.data.kind` goes to `createAlethicNode(kind, { id, name, position })`. IDs are the host's to make (UUID version 7).
+
 ## Custom nodes
 
 ```tsx
@@ -354,6 +444,7 @@ The full context: everything above plus `viewport`, `containerRef`, `getHandlePo
 | `onNodesChange` / `onEdgesChange` | `(changes) => void` | — | Change callbacks (see below) |
 | `onConnect` | `(connection) => void` | — | A connection was drawn |
 | `isValidConnection` | `(connection) => boolean` | — | Veto a connection |
+| `connectionRefusalReason` | `(connection) => string \| null` | — | Why `isValidConnection` refused, read out to a keyboard user |
 | `onNodeClick` / `onEdgeClick` / `onPaneClick` | `(event, item?) => void` | — | Clicks (not fired after a drag) |
 | `onNodeContextMenu` / `onEdgeContextMenu` / `onPaneContextMenu` | `(event, item?) => void` | — | Right-clicks; `preventDefault()` to own the menu |
 | `onNodeMouseEnter` / `onNodeMouseLeave` / `onEdgeMouseEnter` / `onEdgeMouseLeave` | `(event, item) => void` | — | Hover, for focus and tooltips |
@@ -368,6 +459,8 @@ The full context: everything above plus `viewport`, `containerRef`, `getHandlePo
 | `panOnDrag` / `zoomOnScroll` | `boolean` | `true` | Viewport gestures |
 | `nodesDraggable` / `nodesConnectable` / `elementsSelectable` | `boolean` | `true` | Interaction switches |
 | `keyboardShortcuts` | `boolean` | `true` | ⌫/Delete, Mod+A, Escape |
+| `keyboardNavigation` | `boolean` | `true` | Focusable nodes, keyboard select / move / connect (see [Keyboard](#keyboard)) |
+| `ariaLabel` / `nodeLabel` | `string` / `(node) => string` | `'Graph'` / — | The graph's accessible name; a node's name in keyboard messages (else `node.ariaLabel`, `data.label`, its content) |
 | `fitView` | `boolean \| FitViewOptions` | `false` | Frame the graph once its nodes are measured |
 | `showMiniMap` / `showBackground` / `backgroundGap` | `boolean` / `boolean` / `number` | `true` / `true` / `32` | Overlays |
 | `minZoom` / `maxZoom` | `number` | `0.1` / `4` | Zoom limits |
@@ -386,8 +479,10 @@ type EdgeChange =
   | { type: 'select'; id; selected }
   | { type: 'remove'; id }
   | { type: 'add'; item }
-  | { type: 'update'; id; patch: Partial<KGraphEdge> };   // path, anchor, waypoints, …
+  | { type: 'update'; id; patch: Partial<KGraphEdge>; dragging? };   // path, anchor, waypoints, …
 ```
+
+`dragging` on an edge `update` is `true` for the frames of a pivot drag or an animated move and `false` on the last one, as on node `position` changes. A pivot drag ends with one more `update` (the same waypoints, `dragging: false`); a move that is stopped part way sends its closing changes at once.
 
 Deleting a node also removes the edges attached to it.
 
@@ -405,6 +500,38 @@ Deleting a node also removes the edges attached to it.
 | Mod+A · Escape | Select all · clear the selection |
 
 Keys go to the canvas that was last clicked, so two canvases on one page don't interfere, and typing in a field inside a node is never intercepted.
+
+### Keyboard
+
+Everything the pointer does to nodes, the keyboard does too (WCAG 2.1.1). The nodes are rows of a `grid` (`aria-rowcount`), each with `aria-selected` and `aria-rowindex` in reading order. The canvas is **one Tab stop**: the last focused node (at first, the first node in reading order). Controls inside the nodes (buttons, fields, links) are out of the tab order until you go into their node.
+
+| Key (on a focused node) | Does |
+|---|---|
+| Tab / Shift+Tab | Into the graph (to its tab stop) / out of it |
+| → ↓ · ← ↑ | Next · previous node in reading order: top to bottom, then left to right (left to right, then top to bottom when `layoutOptions.direction` is `LR` / `RL`). No wrap |
+| Home · End | First · last node |
+| Space | Select the node (with Shift, ⌘ or Ctrl: toggle it in the selection) |
+| Enter | Go into the node's controls; a node with no controls is selected, as with Space (Shift+Enter: toggle) |
+| F2 | Go into the node's controls (or say that it has none) |
+| Shift + arrow | Move the node by one `snapGrid` step, or the whole selection when the node is in it (children ride along), as a drag does: one `position` change per node with `dragging: false`, so one undo entry per press |
+| C | Start a connection from the node (needs `onConnect`, `nodesConnectable` and an output, as for the pointer). On a non-Latin layout the key in the place of C |
+| — then → ↓ ← ↑ Home End | Choose the target node; a refused target has a dashed red ring, an allowed one a dashed accent ring |
+| — then O · Shift+O | Next · previous output of the source (the first at the start) |
+| — then I · Shift+I | Next · previous input of the target (at first the one nearest the output) |
+| — then Enter | Connect: `onConnect` gets `{ source, sourceHandle, target, targetHandle }`, as from a pointer |
+| — then Escape | Stop connecting (leaving the canvas also stops it) |
+| ⌫ / Delete, Mod+A, Escape | As above |
+
+| Key (on a control inside a node) | Does |
+|---|---|
+| Tab / Shift+Tab | Through the node's controls, then on out of the canvas / back to the node |
+| Escape | Back to the node (unless the control used the key itself, e.g. a field that cancels an edit, or an open menu) |
+| Any other key | The control's: Enter presses a button, also while connecting |
+
+- **Controls.** The canvas sets `tabindex="-1"` on the focusable elements of every node but the one you are in, and gives the old value back when you go in (it keeps it in `data-kgraph-tabindex`). This works for any node component, also for a control that appears later (a field that opens). A control that has `tabIndex={-1}` itself stays out. A click on a control goes into its node too.
+- **Live region.** A polite `role="status"` says what happens: "Connecting from rows…", "Target step. Press Enter to connect.", "Target files. Cannot connect: …", "Connected rows to step.". With more than one output or input it names the handle, "output first output (1 of 2; O for the next)": its `label` (a new optional `Handle` prop, also its tooltip), else its id. A target that `isValidConnection` refuses is refused, with the reason from `connectionRefusalReason` (for Alethic graphs, `describeAlethicConnection`), else a general one. A target with no input is refused with that reason.
+- **Focus.** The focus ring is drawn on the node's wrapper (not after a click). The focus never moves by itself when the graph changes, except when the focused node is removed: then it goes to the canvas, and the tab stop to the first node.
+- `keyboardNavigation={false}` gives back the 0.6.0 DOM exactly (a test compares it): no roles, no outline styles, nodes and their controls as the components make them, the canvas in the tab order.
 
 ## Examples
 
@@ -443,7 +570,7 @@ See [EXAMPLES.md](./EXAMPLES.md) for details.
 
 Short, exact rules for generating kgraph code:
 
-- **Import** everything from `@quantumwake/kgraph`; the Mermaid editor from `@quantumwake/kgraph/mermaid`. There is no CSS file and no provider to add — `<KGraphCanvas>` is self-contained.
+- **Import** everything from `@quantumwake/kgraph`; the Mermaid editor from `@quantumwake/kgraph/mermaid`; the Alethic studio nodes from `@quantumwake/kgraph/ism`. There is no CSS file and no provider to add — `<KGraphCanvas>` is self-contained.
 - **Give the canvas a sized parent.** It fills its container; a parent with no height renders nothing visible (`<div style={{ height: 600 }}>`).
 - **The graph is controlled.** You own `nodes` / `edges` state. Wire `onNodesChange` / `onEdgesChange` with the *functional* updater: `setNodes((ns) => applyNodeChanges(changes, ns))`. Without `onNodesChange`, nodes can't move.
 - **Node shape:** `{ id, type, position: { x, y }, data, parentId?, hidden?, selected?, style? }`. `position` is absolute (also for children). An unknown `type` falls back to the default node, which shows `data.label`.
@@ -451,7 +578,10 @@ Short, exact rules for generating kgraph code:
 - **Custom nodes** are plain components receiving `NodeComponentProps` (`id`, `type`, `data`, `selected`, `width`, `height`); place `<Handle id type position />` inside. Register via `nodeTypes={{ myType: MyNode }}` — define the object outside render (or memoise it).
 - **Imperative API** (`organize`, `fitView`, `moveNodes`, `setViewport`, …) comes from `useKGraph()`, which only works in components rendered **inside** `<KGraphCanvas>` (pass them as children).
 - **Layout without a canvas:** `layoutGraph(nodes.map(n => ({ id, width, height })), edges, { direction })` is pure and returns `{ positions, waypoints, width, height }`.
-- **Types to reach for:** `KGraphNode`, `KGraphEdge`, `NodeChange`, `EdgeChange`, `NodeComponentProps`, `EdgeComponentProps`, `OrganizeOptions`, `LayoutFunction`, `KGraphTheme`.
+- **Undo / redo:** use `useGraphHistory({ nodes, edges })` instead of your own `useState`, and pass its `nodes`, `edges`, `onNodesChange`, `onEdgesChange` to the canvas. Put `onKeyDown` on a wrapper element for the shortcuts.
+- **Keyboard:** leave `keyboardNavigation` on. Give nodes a name (`data.label`, `node.ariaLabel` or `nodeLabel`) and, with `isValidConnection`, a `connectionRefusalReason`. Don't put `tabIndex` on node roots, and don't manage the tab order of controls inside nodes: the canvas does (F2 / Enter go in, Escape comes out). Name handles with `label` when a node has more than one input or output.
+- **Palette drops:** `NodePalette` + `useNodeDrop({ onDropNode })` → `onDrop` / `onDragOver` on the canvas. Never `JSON.parse` the drop yourself; `readNodeDrag` checks it.
+- **Types to reach for:** `KGraphNode`, `KGraphEdge`, `NodeChange`, `EdgeChange`, `NodeComponentProps`, `EdgeComponentProps`, `OrganizeOptions`, `LayoutFunction`, `KGraphTheme`, `GraphHistory`, `PaletteItem`, `NodeDragPayload`.
 - The full public surface is [`src/index.ts`](./src/index.ts); every type is documented in [`src/types.ts`](./src/types.ts).
 
 ## Migrating from ReactFlow
@@ -476,7 +606,7 @@ npm run dev        # rebuild on change
 npm run test:watch
 ```
 
-Source layout: `src/core` (canvas, provider, gestures), `src/nodes`, `src/edges`, `src/geometry` (anchors, paths, routing — pure), `src/layout` (layered, bands, persisted positions — pure), `src/ui` (menu, minimap, grid), `src/mermaid` (opt-in Mermaid addon), `src/ism` (opt-in read-only studio renderers). Tests live in `test/`.
+Source layout: `src/core` (canvas, provider, gestures), `src/nodes`, `src/edges`, `src/geometry` (anchors, paths, routing — pure), `src/layout` (layered, bands, persisted positions — pure), `src/ui` (menu, minimap, grid), `src/mermaid` (opt-in Mermaid addon), `src/ism` (opt-in studio renderers; `src/ism/alethic` the Alethic v5 nodes and mapping), `src/history` (undo / redo — the store is pure), `src/palette` (palette and drag payload). Tests live in `test/`; the DOM tests run in jsdom (`// @vitest-environment jsdom`).
 
 ## License
 

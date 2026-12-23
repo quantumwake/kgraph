@@ -39,6 +39,20 @@ export type { BandItem, BandSpec, BandLayout, BandLayoutOptions, PlacedBand } fr
 export { usePersistedPositions, applyPositions, loadPositions, savePositions } from './layout/positions';
 export type { Positions, ParentOf, PersistedPositions } from './layout/positions';
 
+// ── History (undo / redo) ───────────────────────────────────────────────────
+export { createGraphHistory } from './history/history';
+export type {
+    GraphHistory, GraphHistoryOptions, GraphState, HistoryEntry, HistoryEntryKind, HistoryOp, UpdateOptions,
+} from './history/history';
+export { useGraphHistory, historyShortcut } from './history/useGraphHistory';
+export type { UseGraphHistoryResult, UseGraphHistoryOptions, HistoryShortcutOptions, HistoryAction } from './history/useGraphHistory';
+
+// ── Palette (drag a node kind onto the canvas) ──────────────────────────────
+export { NodePalette } from './palette/NodePalette';
+export type { NodePaletteProps, PaletteItem } from './palette/NodePalette';
+export { NODE_DRAG_TYPE, NODE_DRAG_MAX_LENGTH, setNodeDrag, hasNodeDrag, readNodeDrag, useNodeDrop } from './palette/drag';
+export type { NodeDragPayload, NodeDragRefusal, NodeDragResult, UseNodeDropOptions } from './palette/drag';
+
 // ── UI ──────────────────────────────────────────────────────────────────────
 export { default as ContextMenu } from './ui/ContextMenu';
 export type { ContextMenuProps } from './ui/ContextMenu';

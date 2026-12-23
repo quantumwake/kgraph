@@ -16,7 +16,7 @@ const PLACEMENT: Record<HandlePosition, React.CSSProperties> = {
  * to draw a new connection. Override `style` to move or restyle it — the
  * canvas measures where it actually sits.
  */
-const Handle: React.FC<HandleProps> = ({ id, type, position, style, className = '' }) => {
+const Handle: React.FC<HandleProps> = ({ id, type, position, label, style, className = '' }) => {
     const [hovered, setHovered] = useState(false);
     const nodeId = useContext(NodeIdContext);
     const { connectable, startConnection } = useContext(InteractionContext);
@@ -54,6 +54,8 @@ const Handle: React.FC<HandleProps> = ({ id, type, position, style, className = 
             data-handleid={id}
             data-handletype={type}
             data-handleposition={position}
+            data-handlelabel={label}
+            title={label}
             data-nodeid={nodeId ?? undefined}
             onMouseDown={onMouseDown}
             onMouseEnter={() => setHovered(true)}

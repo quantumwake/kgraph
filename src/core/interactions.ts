@@ -205,11 +205,16 @@ export function useWaypointDrag(latestRef: Latest, internals: CanvasInternals, g
         e.stopPropagation();
         e.preventDefault();
         const waypoints = edge.waypoints;
+        let last: XY[] | null = null;
         track((ev) => {
             gestureRef.current = true;
             const p = snapPoint(internals.screenToCanvas(ev.clientX, ev.clientY), latestRef.current.grid);
-            latestRef.current.onEdgesChange?.([{ type: 'update', id: edge.id, patch: { waypoints: moveWaypoint(waypoints, index, p) } }]);
-        }, () => {});
+            last = moveWaypoint(waypoints, index, p);
+            latestRef.current.onEdgesChange?.([{ type: 'update', id: edge.id, patch: { waypoints: last }, dragging: true }]);
+        }, () => {
+            // The end of the drag, so a history can close the gesture.
+            if (last) latestRef.current.onEdgesChange?.([{ type: 'update', id: edge.id, patch: { waypoints: last }, dragging: false }]);
+        });
     }, [latestRef, internals, gestureRef]);
 }
 
