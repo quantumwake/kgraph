@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { ContextMenuItem, ContextMenuTarget, KGraphCanvasProps, KGraphEdge } from '../types';
+import type { ContextMenuItem, ContextMenuTarget, KGraphCanvasProps, KGraphEdge, LayoutDirection } from '../types';
 import { resolveEdgeEnds } from '../geometry/anchors';
 import { nodeBox } from '../geometry/node';
 import { insertWaypoint, removeWaypoint, snapPoint } from '../geometry/waypoints';
@@ -13,13 +13,20 @@ import MiniMap from '../ui/MiniMap';
 import ContextMenu from '../ui/ContextMenu';
 import { defaultMenuItems, type MenuCommands } from '../ui/menuItems';
 import { KGraphProvider, useCanvasInternals, useKGraphContext } from './KGraphProvider';
-import { useLatest } from './hooks';
+import { useIsomorphicLayoutEffect, useLatest } from './hooks';
+import { useKeyboard } from './keyboard';
 import { useSelection } from './selection';
 import {
     type CanvasState, isEditable, isPane, useConnection, useNodeGestures, usePaneGestures, useWaypointDrag,
 } from './interactions';
 
 const NO_TYPES = {};
+
+/** Read by screen readers, not shown. */
+const VISUALLY_HIDDEN: React.CSSProperties = {
+    position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden',
+    clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0,
+};
 const noSubscribe = () => () => {};
 
 interface MenuState {
@@ -64,6 +71,11 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
     nodesConnectable = true,
     elementsSelectable = true,
     keyboardShortcuts = true,
+    keyboardNavigation = true,
+    ariaLabel = 'Graph',
+    connectionRefusalReason,
+    nodeLabel,
+    layoutOptions,
     fitView: fitViewOnMount = false,
     showMiniMap = true,
     miniMap,
@@ -99,6 +111,11 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
         defaultEdgeOptions: typeof defaultEdgeOptions;
         waypointsEditable: boolean;
         keyboardShortcuts: boolean;
+        keyboardNavigation: boolean;
+        gridStep: [number, number];
+        direction: LayoutDirection | undefined;
+        connectionRefusalReason: typeof connectionRefusalReason;
+        nodeLabel: typeof nodeLabel;
         zoomOnScroll: boolean;
         minZoom: number;
         maxZoom: number;
@@ -112,6 +129,7 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
         grid: snapToGrid ? snapGrid : null,
         waypointsEditable: waypointsEditable && !!onEdgesChange,
         keyboardShortcuts, zoomOnScroll, minZoom, maxZoom, ctx,
+        keyboardNavigation, gridStep: snapGrid, direction: layoutOptions?.direction, connectionRefusalReason, nodeLabel,
     });
 
     const selection = useSelection(latestRef);
@@ -119,6 +137,14 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
     const paneGestures = usePaneGestures(latestRef, internals, selection, gestureRef, setViewport);
     const { drag: connection, startConnection } = useConnection(latestRef, internals, gestureRef);
     const onWaypointMouseDown = useWaypointDrag(latestRef, internals, gestureRef);
+    const keyboard = useKeyboard(latestRef, internals, selection, containerRef);
+    const keyboardRef = useLatest(keyboard);
+
+    // The focused node went away: focus goes to the canvas (and nowhere else, ever, on its own).
+    const { afterGraphChange } = keyboard;
+    useIsomorphicLayoutEffect(() => {
+        afterGraphChange(nodes);
+    }, [nodes, afterGraphChange]);
 
     // ── container size (for the minimap) ───────────────────────────────────
     useEffect(() => {
@@ -224,7 +250,9 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
         onDimensions: (node, width, height) => {
             latestRef.current.onNodesChange?.([{ type: 'dimensions', id: node.id, dimensions: { width, height } }]);
         },
-    }), [nodeGestures, latestRef]);
+        onFocus: (node) => keyboardRef.current.onNodeFocus(node.id),
+        onBlur: (node) => keyboardRef.current.onNodeBlur(node.id),
+    }), [nodeGestures, latestRef, keyboardRef]);
 
     const interaction = useMemo(() => ({ connectable: nodesConnectable, startConnection }), [nodesConnectable, startConnection]);
 
@@ -281,7 +309,9 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
 
     // ── keyboard (scoped to the focused canvas) ────────────────────────────
     const onKeyDown = useCallback((e: React.KeyboardEvent) => {
-        if (!latestRef.current.keyboardShortcuts || isEditable(e.target)) return;
+        if (isEditable(e.target)) return;
+        if (keyboard.onKeyDown(e)) return;
+        if (!latestRef.current.keyboardShortcuts) return;
         if (e.key === 'Delete' || e.key === 'Backspace') {
             e.preventDefault();
             selection.removeSelected();
@@ -291,14 +321,17 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
             e.preventDefault();
             selection.selectAll();
         }
-    }, [latestRef, selection]);
+    }, [latestRef, selection, keyboard]);
 
     // Every press starts a new gesture and focuses the canvas (keys go to it),
     // unless it lands in a field inside a node.
     const onMouseDownCapture = useCallback((e: React.MouseEvent) => {
         gestureRef.current = false;
         if (!isEditable(e.target)) containerRef.current?.focus({ preventScroll: true });
-    }, [containerRef]);
+        // A pressed node becomes the keyboard's tab stop.
+        const id = (e.target as HTMLElement).closest?.('[data-kgraph-node]')?.getAttribute('data-kgraph-node') ?? null;
+        keyboardRef.current.onPointerDown(id);
+    }, [containerRef, keyboardRef]);
 
     // ── drag & drop from outside ───────────────────────────────────────────
     const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -314,11 +347,25 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
 
     const transform = `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`;
 
+    // ── keyboard navigation state for the render ───────────────────────────
+    const navOn = keyboardNavigation;
+    const tabStop = navOn ? keyboard.tabStop(nodes, layoutOptions?.direction) : null;
+    const keyConnect = navOn ? keyboard.connect : null;
+    const nav = useMemo(() => (navOn ? {
+        tabStop,
+        focused: keyboard.focusedId,
+        target: keyConnect?.target ?? null,
+        targetValid: !keyConnect?.refusal,
+    } : undefined), [navOn, tabStop, keyboard.focusedId, keyConnect]);
+
     return (
         <div
             ref={containerRef}
             className={`kgraph-canvas ${className}`}
-            tabIndex={0}
+            // With keyboard navigation and nodes, the tab stop is a node; the canvas is still focusable.
+            tabIndex={navOn && tabStop ? -1 : 0}
+            role={navOn ? 'group' : undefined}
+            aria-label={navOn ? ariaLabel : undefined}
             style={{
                 width: '100%',
                 height: '100%',
@@ -333,6 +380,7 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
             onClick={paneGestures.onClick}
             onContextMenu={onContextMenu}
             onKeyDown={onKeyDown}
+            onBlur={navOn ? keyboard.onContainerBlur : undefined}
             onDragOver={handleDragOver}
             onDrop={handleDrop}
         >
@@ -360,6 +408,15 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
                         events={edgeEvents}
                         waypointsEditable={waypointsEditable && !!onEdgesChange}
                     />
+                    {keyConnect?.from && keyConnect.to && (
+                        <ConnectionLine
+                            sourceX={keyConnect.from.x}
+                            sourceY={keyConnect.from.y}
+                            sourcePosition={keyConnect.from.position}
+                            targetX={keyConnect.to.x}
+                            targetY={keyConnect.to.y}
+                        />
+                    )}
                     {connection && (
                         <ConnectionLine
                             sourceX={connection.from.x}
@@ -377,9 +434,14 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
                 className="kgraph-node-layer"
                 style={{ position: 'absolute', inset: 0, transformOrigin: '0 0', transform, pointerEvents: 'none' }}
             >
-                <div style={{ pointerEvents: 'all' }}>
+                <div
+                    style={{ pointerEvents: 'all' }}
+                    role={navOn ? 'grid' : undefined}
+                    aria-label={navOn ? `${ariaLabel}: nodes` : undefined}
+                    aria-multiselectable={navOn && elementsSelectable ? true : undefined}
+                >
                     <InteractionContext.Provider value={interaction}>
-                        <NodeRenderer nodes={nodes} nodeTypes={nodeTypes} draggable={nodesDraggable} events={nodeEvents} />
+                        <NodeRenderer nodes={nodes} nodeTypes={nodeTypes} draggable={nodesDraggable} events={nodeEvents} nav={nav} />
                     </InteractionContext.Provider>
                 </div>
             </div>
@@ -396,6 +458,12 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
             )}
 
             {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
+
+            {navOn && (
+                <div role="status" aria-live="polite" className="kgraph-announcer" style={VISUALLY_HIDDEN}>
+                    {keyboard.announcement}
+                </div>
+            )}
 
             {children}
         </div>

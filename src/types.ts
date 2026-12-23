@@ -85,6 +85,8 @@ export interface KGraphNode {
     parentId?: string;
     /** Merged into the node's wrapper (e.g. `zIndex`, `pointerEvents: 'none'`). */
     style?: React.CSSProperties;
+    /** The node's accessible name (default: from its content). Also used in keyboard-connect messages. */
+    ariaLabel?: string;
 }
 
 export interface KGraphEdge {
@@ -331,6 +333,11 @@ export interface KGraphCanvasProps {
     onConnect?: (connection: KGraphConnection) => void;
     /** Veto a connection before `onConnect` fires. */
     isValidConnection?: (connection: KGraphConnection) => boolean;
+    /**
+     * Why `isValidConnection` refused a connection, in words — read out to a
+     * keyboard user who chose that target (default: a general message).
+     */
+    connectionRefusalReason?: (connection: KGraphConnection) => string | null | undefined;
     onNodeClick?: (event: React.MouseEvent, node: KGraphNode) => void;
     onEdgeClick?: (event: React.MouseEvent, edge: KGraphEdge) => void;
     onPaneClick?: (event: React.MouseEvent) => void;
@@ -367,6 +374,18 @@ export interface KGraphCanvasProps {
     elementsSelectable?: boolean;
     /** Delete/Backspace removes the selection, Mod+A selects all, Escape clears (default true). */
     keyboardShortcuts?: boolean;
+    /**
+     * Use the graph without a pointer (default true): nodes are focusable
+     * rows of a grid (one Tab stop, arrow keys / Home / End move in reading
+     * order), Enter / Space select, Shift + arrow moves by one grid step, C
+     * starts a connection (arrows choose the target, Enter connects, Escape
+     * stops), with messages in a polite live region.
+     */
+    keyboardNavigation?: boolean;
+    /** The accessible name of the graph (default "Graph"). */
+    ariaLabel?: string;
+    /** A node's name in keyboard messages (default: `ariaLabel`, `data.label`, then its content). */
+    nodeLabel?: (node: KGraphNode) => string;
     /** Frame the graph once its nodes are measured; pass options to tune it. */
     fitView?: boolean | FitViewOptions;
     showMiniMap?: boolean;

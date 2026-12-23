@@ -15,7 +15,10 @@ export interface NodeEvents {
     onMouseEnter: (event: React.MouseEvent, node: KGraphNode) => void;
     onMouseLeave: (event: React.MouseEvent, node: KGraphNode) => void;
     onDimensions: (node: KGraphNode, width: number, height: number) => void;
+    onFocus?: (node: KGraphNode) => void;
+    onBlur?: (node: KGraphNode) => void;
 }
+
 
 export const DefaultNode: React.FC<NodeComponentProps> = ({ data, selected }) => {
     const theme = useKGraphTheme();
@@ -69,9 +72,16 @@ interface NodeWrapperProps {
     component: React.ComponentType<NodeComponentProps>;
     draggable: boolean;
     events: NodeEvents;
+    /** Absent: no keyboard navigation (no role, not focusable). */
+    tabIndex?: 0 | -1;
+    focused?: boolean;
+    connectTarget?: 'valid' | 'invalid';
 }
 
-const NodeWrapper = memo(function NodeWrapper({ node, component: Component, draggable, events }: NodeWrapperProps) {
+const NodeWrapper = memo(function NodeWrapper({ node, component: Component, draggable, events, tabIndex, focused, connectTarget }: NodeWrapperProps) {
+    const theme = useKGraphTheme();
+    const nav = tabIndex !== undefined;
+    const ring = connectTarget === 'invalid' ? theme.danger : theme.accentStrong;
     const ref = useRef<HTMLDivElement>(null);
     const { store } = useCanvasInternals();
     const latestRef = useLatest({ node, events });
@@ -114,15 +124,34 @@ const NodeWrapper = memo(function NodeWrapper({ node, component: Component, drag
                 width: 'max-content',
                 cursor: draggable ? 'grab' : 'default',
                 userSelect: 'none',
+                // A visible focus ring (and the mark of a keyboard-connect target), outside the node.
+                outline: focused || connectTarget ? `2px ${connectTarget ? 'dashed' : 'solid'} ${ring}` : 'none',
+                outlineOffset: 3,
                 ...node.style,
             }}
+            role={nav ? 'row' : undefined}
+            aria-selected={nav ? !!node.selected : undefined}
+            aria-label={nav ? node.ariaLabel : undefined}
+            tabIndex={tabIndex}
             onMouseDown={(e) => events.onMouseDown(e, node)}
             onClick={(e) => events.onClick(e, node)}
             onMouseEnter={(e) => events.onMouseEnter(e, node)}
             onMouseLeave={(e) => events.onMouseLeave(e, node)}
+            onFocus={nav ? (e) => {
+                if (e.target === e.currentTarget) events.onFocus?.(node);
+            } : undefined}
+            onBlur={nav ? (e) => {
+                if (e.target === e.currentTarget) events.onBlur?.(node);
+            } : undefined}
         >
             <NodeIdContext.Provider value={node.id}>
-                <Component id={node.id} data={node.data} selected={!!node.selected} type={node.type} width={node.width} height={node.height} />
+                {nav ? (
+                    <div role="gridcell">
+                        <Component id={node.id} data={node.data} selected={!!node.selected} type={node.type} width={node.width} height={node.height} />
+                    </div>
+                ) : (
+                    <Component id={node.id} data={node.data} selected={!!node.selected} type={node.type} width={node.width} height={node.height} />
+                )}
             </NodeIdContext.Provider>
         </div>
     );
@@ -133,6 +162,8 @@ interface NodeRendererProps {
     nodeTypes: Record<string, React.ComponentType<NodeComponentProps>>;
     draggable: boolean;
     events: NodeEvents;
+    /** Keyboard navigation: the node in the tab order, the focused one, a connect target. Absent: off. */
+    nav?: { tabStop: string | null; focused: string | null; target: string | null; targetValid: boolean };
 }
 
 /** `map[key]` only when the map has it itself — a type named "constructor" or "toString" is not a component. */
@@ -141,7 +172,7 @@ function own<T>(map: Record<string, T>, key: string): T | undefined {
 }
 
 /** Every visible node, wrapped, measured and wired to the canvas — parents painted under their children. */
-const NodeRenderer: React.FC<NodeRendererProps> = ({ nodes, nodeTypes, draggable, events }) => (
+const NodeRenderer: React.FC<NodeRendererProps> = ({ nodes, nodeTypes, draggable, events, nav }) => (
     <>
         {parentsFirst(nodes).map((node) => node.hidden ? null : (
             <NodeWrapper
@@ -150,6 +181,9 @@ const NodeRenderer: React.FC<NodeRendererProps> = ({ nodes, nodeTypes, draggable
                 component={own(nodeTypes, node.type) ?? own(nodeTypes, 'default') ?? DefaultNode}
                 draggable={draggable}
                 events={events}
+                tabIndex={nav ? (nav.tabStop === node.id ? 0 : -1) : undefined}
+                focused={nav ? nav.focused === node.id : undefined}
+                connectTarget={nav && nav.target === node.id ? (nav.targetValid ? 'valid' : 'invalid') : undefined}
             />
         ))}
     </>
