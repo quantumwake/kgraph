@@ -74,11 +74,13 @@ interface NodeWrapperProps {
     events: NodeEvents;
     /** Absent: no keyboard navigation (no role, not focusable). */
     tabIndex?: 0 | -1;
+    /** The row's place in reading order (1-based). */
+    rowIndex?: number;
     focused?: boolean;
     connectTarget?: 'valid' | 'invalid';
 }
 
-const NodeWrapper = memo(function NodeWrapper({ node, component: Component, draggable, events, tabIndex, focused, connectTarget }: NodeWrapperProps) {
+const NodeWrapper = memo(function NodeWrapper({ node, component: Component, draggable, events, tabIndex, rowIndex, focused, connectTarget }: NodeWrapperProps) {
     const theme = useKGraphTheme();
     const nav = tabIndex !== undefined;
     const ring = connectTarget === 'invalid' ? theme.danger : theme.accentStrong;
@@ -125,12 +127,12 @@ const NodeWrapper = memo(function NodeWrapper({ node, component: Component, drag
                 cursor: draggable ? 'grab' : 'default',
                 userSelect: 'none',
                 // A visible focus ring (and the mark of a keyboard-connect target), outside the node.
-                outline: focused || connectTarget ? `2px ${connectTarget ? 'dashed' : 'solid'} ${ring}` : 'none',
-                outlineOffset: 3,
+                ...(nav ? { outline: focused || connectTarget ? `2px ${connectTarget ? 'dashed' : 'solid'} ${ring}` : 'none', outlineOffset: 3 } : null),
                 ...node.style,
             }}
             role={nav ? 'row' : undefined}
             aria-selected={nav ? !!node.selected : undefined}
+            aria-rowindex={nav ? rowIndex : undefined}
             aria-label={nav ? node.ariaLabel : undefined}
             tabIndex={tabIndex}
             onMouseDown={(e) => events.onMouseDown(e, node)}
@@ -163,7 +165,7 @@ interface NodeRendererProps {
     draggable: boolean;
     events: NodeEvents;
     /** Keyboard navigation: the node in the tab order, the focused one, a connect target. Absent: off. */
-    nav?: { tabStop: string | null; focused: string | null; target: string | null; targetValid: boolean };
+    nav?: { tabStop: string | null; rowIndex: Map<string, number>; focused: string | null; target: string | null; targetValid: boolean };
 }
 
 /** `map[key]` only when the map has it itself — a type named "constructor" or "toString" is not a component. */
@@ -182,6 +184,7 @@ const NodeRenderer: React.FC<NodeRendererProps> = ({ nodes, nodeTypes, draggable
                 draggable={draggable}
                 events={events}
                 tabIndex={nav ? (nav.tabStop === node.id ? 0 : -1) : undefined}
+                rowIndex={nav?.rowIndex.get(node.id)}
                 focused={nav ? nav.focused === node.id : undefined}
                 connectTarget={nav && nav.target === node.id ? (nav.targetValid ? 'valid' : 'invalid') : undefined}
             />

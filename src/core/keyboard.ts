@@ -1,5 +1,5 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
-import type { KGraphConnection, KGraphNode, LayoutDirection, NodeChange, XY } from '../types';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { HandleType, KGraphConnection, KGraphNode, LayoutDirection, NodeChange, XY } from '../types';
 import { center, nodeBox, type HandleGeometry } from '../geometry/node';
 import { withDescendants } from './hierarchy';
 import type { CanvasInternals } from './KGraphProvider';
@@ -9,11 +9,16 @@ import type { CanvasState } from './interactions';
 /**
  * keyboard — the canvas without a pointer (WCAG 2.1.1).
  *
- * - One Tab stop: the active node (roving tabindex). Arrow keys move the
- *   focus through the nodes in reading order, Home / End to the ends.
- * - Enter / Space select the focused node (with Shift, Ctrl or ⌘: toggle).
- * - Shift + arrow moves it by one grid step (one change, dragging: false).
- * - C starts a connection: arrows choose the target, Enter connects, Escape stops.
+ * - One Tab stop: the active node (roving tabindex). The controls inside the
+ *   nodes are out of the tab order; F2 (or Enter) goes into the active
+ *   node's controls, Escape comes back to the node.
+ * - Arrow keys move the focus through the nodes in reading order, Home / End
+ *   to the ends.
+ * - Space selects the focused node (with Shift, Ctrl or ⌘: toggle); Enter
+ *   selects a node that has no controls.
+ * - Shift + arrow moves it (or the selection it is in) by one grid step.
+ * - C starts a connection: arrows choose the target, O / I the output and
+ *   input, Enter connects, Escape stops.
  *
  * Focus moves only when the user moves it, or when the focused node is
  * removed (then to the canvas).
@@ -33,7 +38,7 @@ type Latest = { readonly current: KeyboardState };
 /**
  * The keyboard order of the nodes: top to bottom, then left to right (for a
  * left–right layout, left to right, then top to bottom). Ties go by id, so the
- * order does not change while nothing moves.
+ * order does not change while nothing moves. Hidden nodes are left out.
  */
 export function readingOrder(nodes: KGraphNode[], direction: LayoutDirection = 'TB'): KGraphNode[] {
     const columns = direction === 'LR' || direction === 'RL';
@@ -42,16 +47,6 @@ export function readingOrder(nodes: KGraphNode[], direction: LayoutDirection = '
         const [qa, qb] = columns ? [a.position.y, b.position.y] : [a.position.x, b.position.x];
         return pa - pb || qa - qb || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     });
-}
-
-/** The first node of `readingOrder`, without sorting them all. */
-function firstInOrder(nodes: KGraphNode[], direction: LayoutDirection = 'TB'): string | null {
-    let best: KGraphNode | null = null;
-    for (const n of nodes) {
-        if (n.hidden) continue;
-        if (!best || readingOrder([best, n], direction)[0] === n) best = n;
-    }
-    return best?.id ?? null;
 }
 
 const MOVE_KEYS: Record<string, XY> = { ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 } };
@@ -79,6 +74,15 @@ function step(order: KGraphNode[], from: string | null, how: 'next' | 'previous'
     return order[Math.min(Math.max(i + (how === 'next' ? 1 : -1), 0), order.length - 1)];
 }
 
+/**
+ * A letter key: by the character for a Latin layout, else by the physical key
+ * (`KeyC` on a Cyrillic, Greek, … layout).
+ */
+function isLetter(e: React.KeyboardEvent, letter: string): boolean {
+    if (/^[a-z]$/i.test(e.key)) return e.key.toLowerCase() === letter;
+    return e.code === `Key${letter.toUpperCase()}`;
+}
+
 function nearest(handles: HandleGeometry[], to: XY): HandleGeometry | undefined {
     let best: HandleGeometry | undefined;
     let bestDistance = Infinity;
@@ -92,9 +96,68 @@ function nearest(handles: HandleGeometry[], to: XY): HandleGeometry | undefined 
     return best;
 }
 
+// ── controls inside nodes ────────────────────────────────────────────────────
+
+const FOCUSABLE = [
+    'a[href]', 'area[href]', 'button', 'input:not([type="hidden"])', 'select', 'textarea', 'iframe', 'summary',
+    'audio[controls]', 'video[controls]', '[contenteditable]:not([contenteditable="false"])', '[tabindex]',
+].join(',');
+
+/** Where a control's own `tabindex` is kept while the canvas holds it at -1 ('' = it had none). */
+const KEPT = 'data-kgraph-tabindex';
+
+/** The controls of a node wrapper that would be in the tab order, in DOM order (held ones too). */
+function controlsOf(wrapper: HTMLElement): HTMLElement[] {
+    return [...wrapper.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) =>
+        !(el as HTMLButtonElement).disabled && (el.hasAttribute(KEPT) || el.tabIndex >= 0));
+}
+
+function hold(el: HTMLElement) {
+    const now = el.getAttribute('tabindex');
+    if (now === '-1' && el.hasAttribute(KEPT)) return;
+    el.setAttribute(KEPT, now ?? '');
+    el.setAttribute('tabindex', '-1');
+}
+
+function release(el: HTMLElement) {
+    if (!el.hasAttribute(KEPT)) return;
+    const was = el.getAttribute(KEPT);
+    el.removeAttribute(KEPT);
+    if (was) el.setAttribute('tabindex', was);
+    else el.removeAttribute('tabindex');
+}
+
+/** The wrapper of a node inside a canvas (no selector string: ids are free-form). */
+export function elementOf(container: HTMLElement | null, id: string): HTMLElement | null {
+    if (!container) return null;
+    for (const el of container.querySelectorAll<HTMLElement>('[data-kgraph-node]')) {
+        if (el.getAttribute('data-kgraph-node') === id) return el;
+    }
+    return null;
+}
+
+/** The node wrapper an element is in (not the wrapper itself), inside `container`. */
+function wrapperAround(container: HTMLElement | null, el: Element | null): HTMLElement | null {
+    const w = el?.parentElement?.closest<HTMLElement>('[data-kgraph-node]') ?? null;
+    return w && container?.contains(w) ? w : null;
+}
+
+/** A handle's name for messages: its `label`, else its id. */
+function handleName(container: HTMLElement | null, nodeId: string, handle: { id: string; type: HandleType }): string {
+    const w = elementOf(container, nodeId);
+    for (const el of w?.querySelectorAll<HTMLElement>('[data-handleid]') ?? []) {
+        if (el.dataset.handleid === handle.id && el.dataset.handletype === handle.type) return el.dataset.handlelabel || handle.id;
+    }
+    return handle.id;
+}
+
 export interface KeyboardConnect {
     source: string;
+    /** The chosen output of the source (O changes it). */
+    sourceHandle?: string;
     target: string | null;
+    /** The input chosen with I; undefined: the input nearest the output. */
+    targetHandle?: string;
     /** The connection to the target, when there is one to make. */
     connection: KGraphConnection | null;
     /** Why the target is refused. */
@@ -104,19 +167,58 @@ export interface KeyboardConnect {
     to?: XY;
 }
 
+type Plan = Pick<KeyboardConnect, 'connection' | 'refusal' | 'from' | 'to'> & { ins: HandleGeometry[]; into?: HandleGeometry };
+
 export function useKeyboard(
     latestRef: Latest,
     internals: CanvasInternals,
     selection: Selection,
     containerRef: React.RefObject<HTMLDivElement | null>,
+    navOn: boolean,
 ) {
     const [activeId, setActiveId] = useState<string | null>(null);
     const [focusedId, setFocusedId] = useState<string | null>(null);
     const [connect, setConnect] = useState<KeyboardConnect | null>(null);
     const [announcement, setAnnouncement] = useState('');
+    // The node that has the focus (its wrapper or a control in it).
     const focusedRef = useRef<string | null>(null);
+    // The node whose controls are in the tab order (F2, Enter, or a control focused in it).
+    const openRef = useRef<string | null>(null);
     // A focus that a pointer press gives draws no ring (as :focus-visible).
     const pointerRef = useRef(false);
+    const navRef = useRef(navOn);
+
+    // ── controls: out of the tab order except in the open node ────────────
+    const syncControls = useCallback(() => {
+        const root = containerRef.current;
+        if (!root) return;
+        const on = navRef.current;
+        for (const w of root.querySelectorAll<HTMLElement>('[data-kgraph-node]')) {
+            const open = !on || w.getAttribute('data-kgraph-node') === openRef.current;
+            for (const el of controlsOf(w)) {
+                if (open) release(el);
+                else hold(el);
+            }
+        }
+    }, [containerRef]);
+
+    useEffect(() => {
+        navRef.current = navOn;
+        const root = containerRef.current;
+        if (!root) return;
+        syncControls();
+        if (!navOn || typeof MutationObserver === 'undefined') return;
+        // New nodes, a control that appears (an editor), a component that sets its tabindex again.
+        const observer = new MutationObserver(syncControls);
+        observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['tabindex', 'disabled', 'href', 'contenteditable'] });
+        return () => observer.disconnect();
+    }, [navOn, syncControls, containerRef]);
+
+    const setOpen = useCallback((id: string | null) => {
+        if (openRef.current === id) return;
+        openRef.current = id;
+        syncControls();
+    }, [syncControls]);
 
     const labelOf = useCallback((node: KGraphNode): string => {
         const s = latestRef.current;
@@ -134,28 +236,48 @@ export function useKeyboard(
         elementOf(containerRef.current, id)?.focus({ preventScroll: false });
     }, [containerRef]);
 
-    /** The connection from `source` to `target`, or why there is none. */
-    const plan = useCallback((sourceId: string, targetId: string): Pick<KeyboardConnect, 'connection' | 'refusal' | 'from' | 'to'> => {
+    /** Into a node's controls: they join the tab order and the first one gets the focus. */
+    const openControls = useCallback((node: KGraphNode): boolean => {
+        const w = elementOf(containerRef.current, node.id);
+        const list = w ? controlsOf(w) : [];
+        if (!list.length) return false;
+        setOpen(node.id);
+        list[0].focus();
+        return true;
+    }, [containerRef, setOpen]);
+
+    const outputsOf = useCallback((node: KGraphNode) =>
+        nodeBox(node, internals.store.get(node.id)).handles.filter((h) => h.type === 'source'), [internals]);
+
+    /** The connection from the chosen output of `source` to `target`, or why there is none. */
+    const plan = useCallback((c: Pick<KeyboardConnect, 'source' | 'sourceHandle' | 'targetHandle'>, targetId: string): Plan => {
         const s = latestRef.current;
-        const source = s.nodes.find((n) => n.id === sourceId);
+        const source = s.nodes.find((n) => n.id === c.source);
         const target = s.nodes.find((n) => n.id === targetId);
-        if (!source || !target) return { connection: null, refusal: 'That node is gone.' };
-        const sb = nodeBox(source, internals.store.get(source.id));
+        if (!source || !target) return { connection: null, refusal: 'That node is gone.', ins: [] };
+        const outs = outputsOf(source);
+        const from = outs.find((h) => h.id === c.sourceHandle) ?? outs[0];
         const tb = nodeBox(target, internals.store.get(target.id));
         const tCenter = center(tb);
-        const outs = sb.handles.filter((h) => h.type === 'source');
-        const from = outs.length ? nearest(outs, tCenter) : undefined;
         const ins = tb.handles.filter((h) => h.type === 'target');
-        if (tb.handles.length && !ins.length) return { connection: null, refusal: `${labelOf(target)} has no input.`, from, to: tCenter };
-        const into = nearest(ins, from ?? center(sb));
-        const connection: KGraphConnection = { source: source.id, sourceHandle: from?.id, target: target.id, targetHandle: into?.id };
+        if (!from) return { connection: null, refusal: `${labelOf(source)} has no output.`, ins };
+        if (tb.handles.length && !ins.length) return { connection: null, refusal: `${labelOf(target)} has no input.`, from, to: tCenter, ins };
+        const into = ins.find((h) => h.id === c.targetHandle) ?? nearest(ins, from);
+        const connection: KGraphConnection = { source: source.id, sourceHandle: from.id, target: target.id, targetHandle: into?.id };
         const to = into ? { x: into.x, y: into.y } : tCenter;
         if (s.isValidConnection?.(connection) === false) {
             const why = s.connectionRefusalReason?.(connection) || 'The graph does not allow this connection.';
-            return { connection: null, refusal: why, from, to };
+            return { connection: null, refusal: why, from, to, ins, into };
         }
-        return { connection, refusal: null, from, to };
-    }, [latestRef, internals, labelOf]);
+        return { connection, refusal: null, from, to, ins, into };
+    }, [latestRef, internals, labelOf, outputsOf]);
+
+    /** "Target B, input x (2 of 3; I for the next). Press Enter to connect." */
+    const targetMessage = useCallback((target: KGraphNode, p: Plan): string => {
+        const many = p.ins.length > 1 && p.into;
+        const input = many ? `, input ${handleName(containerRef.current, target.id, p.into!)} (${p.ins.indexOf(p.into!) + 1} of ${p.ins.length}; I for the next)` : '';
+        return `Target ${labelOf(target)}${input}. ${p.refusal ? `Cannot connect: ${p.refusal}` : 'Press Enter to connect.'}`;
+    }, [containerRef, labelOf]);
 
     const stopConnect = useCallback((message?: string) => {
         setConnect(null);
@@ -166,14 +288,16 @@ export function useKeyboard(
         const s = latestRef.current;
         const source = s.nodes.find((n) => n.id === sourceId);
         if (!source || !s.connectable || !s.onConnect) return;
-        const box = nodeBox(source, internals.store.get(source.id));
-        if (box.handles.length && !box.handles.some((h) => h.type === 'source')) {
+        // As with the pointer: a connection starts at an output.
+        const outs = outputsOf(source);
+        if (!outs.length) {
             setAnnouncement(`${labelOf(source)} has no output.`);
             return;
         }
-        setConnect({ source: sourceId, target: null, connection: null, refusal: null });
-        setAnnouncement(`Connecting from ${labelOf(source)}. Arrow keys choose the target, Enter connects, Escape stops.`);
-    }, [latestRef, internals, labelOf]);
+        setConnect({ source: sourceId, sourceHandle: outs[0].id, target: null, connection: null, refusal: null });
+        const output = outs.length > 1 ? `, output ${handleName(containerRef.current, sourceId, outs[0])} (1 of ${outs.length}; O for the next)` : '';
+        setAnnouncement(`Connecting from ${labelOf(source)}${output}. Arrow keys choose the target, Enter connects, Escape stops.`);
+    }, [latestRef, labelOf, outputsOf, containerRef]);
 
     /** Handle a key; true when it was the keyboard's. */
     const onKeyDown = useCallback((e: React.KeyboardEvent): boolean => {
@@ -185,8 +309,25 @@ export function useKeyboard(
         const onContainer = t === container;
         const mod = e.metaKey || e.ctrlKey || e.altKey;
 
-        // ── connect mode ──────────────────────────────────────────────────
+        // ── a control inside a node: Escape goes back to the node ─────────
+        if (!nodeId && !onContainer) {
+            const w = wrapperAround(container, t);
+            if (!w) return false;
+            const popup = t.closest('[role="dialog"],[role="menu"],[role="listbox"],[role="combobox"]') || t.getAttribute('aria-expanded') === 'true';
+            if (e.key === 'Escape' && !mod && !e.shiftKey && !e.defaultPrevented && !popup) {
+                e.preventDefault();
+                const id = w.getAttribute('data-kgraph-node')!;
+                setOpen(null);
+                focusNode(id);
+                return true;
+            }
+            // Every other key is the control's (Enter presses a button).
+            return false;
+        }
+
+        // ── connect mode: keys on the node only ──────────────────────────
         if (connect) {
+            if (!nodeId) return false;
             if (e.key === 'Escape') {
                 e.preventDefault();
                 stopConnect('Connecting stopped.');
@@ -201,9 +342,53 @@ export function useKeyboard(
                     setAnnouncement('There is no other node.');
                     return true;
                 }
-                const p = plan(connect.source, next.id);
-                setConnect({ ...connect, target: next.id, ...p });
-                setAnnouncement(p.refusal ? `Target ${labelOf(next)}. Cannot connect: ${p.refusal}` : `Target ${labelOf(next)}. Press Enter to connect.`);
+                // A new target: its input is again the one nearest the output.
+                const c = { ...connect, target: next.id, targetHandle: undefined };
+                const p = plan(c, next.id);
+                setConnect({ ...c, connection: p.connection, refusal: p.refusal, from: p.from, to: p.to });
+                setAnnouncement(targetMessage(next, p));
+                return true;
+            }
+            if (!mod && (isLetter(e, 'o') || isLetter(e, 'i'))) {
+                e.preventDefault();
+                const output = isLetter(e, 'o');
+                const back = e.shiftKey ? -1 : 1;
+                const source = s.nodes.find((n) => n.id === connect.source)!;
+                const target = connect.target ? s.nodes.find((n) => n.id === connect.target) : undefined;
+                if (output) {
+                    const outs = outputsOf(source);
+                    if (outs.length < 2) {
+                        setAnnouncement(`${labelOf(source)} has one output.`);
+                        return true;
+                    }
+                    const i = Math.max(outs.findIndex((h) => h.id === connect.sourceHandle), 0);
+                    const out = outs[(i + back + outs.length) % outs.length];
+                    const c = { ...connect, sourceHandle: out.id };
+                    const said = `Output ${handleName(container, source.id, out)} (${outs.indexOf(out) + 1} of ${outs.length}).`;
+                    if (!target) {
+                        setConnect(c);
+                        setAnnouncement(said);
+                        return true;
+                    }
+                    const p = plan(c, target.id);
+                    setConnect({ ...c, connection: p.connection, refusal: p.refusal, from: p.from, to: p.to });
+                    setAnnouncement(`${said} ${targetMessage(target, p)}`);
+                    return true;
+                }
+                if (!target) {
+                    setAnnouncement('Choose a target with the arrow keys first.');
+                    return true;
+                }
+                const { ins, into: current } = plan(connect, target.id);
+                if (ins.length < 2) {
+                    setAnnouncement(`${labelOf(target)} has ${ins.length ? 'one input' : 'no input'}.`);
+                    return true;
+                }
+                const i = Math.max(current ? ins.indexOf(current) : 0, 0);
+                const c = { ...connect, targetHandle: ins[(i + back + ins.length) % ins.length].id };
+                const p = plan(c, target.id);
+                setConnect({ ...c, connection: p.connection, refusal: p.refusal, from: p.from, to: p.to });
+                setAnnouncement(targetMessage(target, p));
                 return true;
             }
             if (e.key === 'Enter') {
@@ -212,7 +397,7 @@ export function useKeyboard(
                     setAnnouncement('Choose a target with the arrow keys first.');
                     return true;
                 }
-                const p = plan(connect.source, connect.target);
+                const p = plan(connect, connect.target);
                 if (!p.connection) {
                     setAnnouncement(`Cannot connect: ${p.refusal}`);
                     return true;
@@ -223,12 +408,13 @@ export function useKeyboard(
                 stopConnect(`Connected ${labelOf(sourceNode)} to ${labelOf(targetNode)}.`);
                 return true;
             }
-            // Any other key ends nothing; it is simply not ours.
-            return e.key === ' ' || e.key.toLowerCase() === 'c';
+            // Space and C do nothing while connecting; other keys are not ours.
+            return e.key === ' ' || isLetter(e, 'c');
         }
 
         // ── the canvas itself has focus: arrows go to the nodes ───────────
-        if (onContainer && !mod && !e.shiftKey && stepOf(e.key)) {
+        if (onContainer) {
+            if (mod || e.shiftKey || !stepOf(e.key)) return false;
             const order = readingOrder(s.nodes, s.direction);
             const active = activeId && order.some((n) => n.id === activeId) ? activeId : null;
             const target = active ? order.find((n) => n.id === active) : step(order, null, stepOf(e.key)!);
@@ -238,17 +424,16 @@ export function useKeyboard(
             return true;
         }
 
-        if (!nodeId) return false;
         const node = s.nodes.find((n) => n.id === nodeId);
         if (!node) return false;
 
-        // ── move: Shift + arrow ──────────────────────────────────────────
+        // ── move: Shift + arrow (the selection, when the node is in it) ──
         if (e.shiftKey && !mod && MOVE_KEYS[e.key]) {
             e.preventDefault();
             if (!s.draggable || !s.onNodesChange) return true;
             const d = MOVE_KEYS[e.key];
             const [gx, gy] = s.gridStep;
-            const group = withDescendants([node], s.nodes);
+            const group = withDescendants(node.selected ? s.nodes.filter((n) => n.selected) : [node], s.nodes);
             const changes: NodeChange[] = group.map((n) => ({
                 type: 'position', id: n.id, position: { x: n.position.x + d.x * gx, y: n.position.y + d.y * gy }, dragging: false,
             }));
@@ -265,7 +450,18 @@ export function useKeyboard(
             return true;
         }
 
-        // ── select: Enter, Space ─────────────────────────────────────────
+        // ── into the node's controls: F2, or Enter ───────────────────────
+        if ((e.key === 'F2' || (e.key === 'Enter' && !e.shiftKey)) && !mod) {
+            e.preventDefault();
+            if (openControls(node)) return true;
+            if (e.key === 'F2') {
+                setAnnouncement(`${labelOf(node)} has no controls.`);
+                return true;
+            }
+            // Enter on a node with no controls selects it.
+        }
+
+        // ── select: Space, Enter ─────────────────────────────────────────
         if ((e.key === 'Enter' || e.key === ' ') && !e.altKey) {
             e.preventDefault();
             if (s.selectable) selection.selectNode(node.id, e.shiftKey || e.metaKey || e.ctrlKey);
@@ -273,19 +469,56 @@ export function useKeyboard(
         }
 
         // ── connect: C ───────────────────────────────────────────────────
-        if (e.key.toLowerCase() === 'c' && !mod && !e.shiftKey) {
+        if (isLetter(e, 'c') && !mod && !e.shiftKey) {
             e.preventDefault();
             startConnect(node.id);
             return true;
         }
         return false;
-    }, [latestRef, containerRef, connect, activeId, plan, labelOf, focusNode, stopConnect, startConnect, selection]);
+    }, [latestRef, containerRef, connect, activeId, plan, targetMessage, labelOf, focusNode, stopConnect, startConnect, selection, openControls, outputsOf, setOpen]);
+
+    /** The focus went away from `id`: forget it, unless it went into the same node — or the node is gone (`afterGraphChange` sees to that). */
+    const forgetLater = useCallback((id: string) => {
+        queueMicrotask(() => {
+            if (focusedRef.current !== id) return;
+            const w = elementOf(containerRef.current, id);
+            if (w && !w.contains(document.activeElement)) focusedRef.current = null;
+        });
+    }, [containerRef]);
 
     const onNodeFocus = useCallback((id: string) => {
         focusedRef.current = id;
         setFocusedId(pointerRef.current ? null : id);
         setActiveId(id);
     }, []);
+
+    const onNodeBlur = useCallback((id: string) => {
+        setFocusedId((f) => (f === id ? null : f));
+        forgetLater(id);
+    }, [forgetLater]);
+
+    /** A focus anywhere in the canvas: a control in a node opens that node (its controls join the tab order). */
+    const onFocusIn = useCallback((e: React.FocusEvent) => {
+        const w = wrapperAround(containerRef.current, e.target as Element);
+        if (!w) return;
+        const id = w.getAttribute('data-kgraph-node')!;
+        focusedRef.current = id;
+        setActiveId(id);
+        setOpen(id);
+    }, [containerRef, setOpen]);
+
+    /** The focus left a node's controls (or the canvas): close it; a connect stops when the focus leaves the canvas. */
+    const onFocusOut = useCallback((e: React.FocusEvent) => {
+        const next = e.relatedTarget as Element | null;
+        const open = openRef.current;
+        if (open) {
+            const w = elementOf(containerRef.current, open);
+            if (!(next && w && next !== w && w.contains(next))) setOpen(null);
+        }
+        const from = wrapperAround(containerRef.current, e.target as Element);
+        if (from) forgetLater(from.getAttribute('data-kgraph-node')!);
+        if (connect && !containerRef.current?.contains(next)) stopConnect('Connecting stopped.');
+    }, [containerRef, connect, stopConnect, setOpen, forgetLater]);
 
     /** A pointer press in the canvas: the node under it becomes the tab stop, and its focus draws no ring. */
     const onPointerDown = useCallback((id: string | null) => {
@@ -296,20 +529,13 @@ export function useKeyboard(
         if (id) setActiveId(id);
     }, []);
 
-    const onNodeBlur = useCallback((id: string) => {
-        setFocusedId((f) => (f === id ? null : f));
-        // A removed node may report a blur before the canvas sees it gone: forget it a moment later.
-        queueMicrotask(() => {
-            if (focusedRef.current === id && document.activeElement !== elementOf(containerRef.current, id)) focusedRef.current = null;
-        });
-    }, [containerRef]);
-
     /** After a graph change: the focused node went away → focus the canvas. A connect whose ends went away stops. */
     const afterGraphChange = useCallback((nodes: KGraphNode[]) => {
         const visible = new Set(nodes.filter((n) => !n.hidden).map((n) => n.id));
         const f = focusedRef.current;
         if (f && !visible.has(f)) {
             focusedRef.current = null;
+            if (openRef.current === f) openRef.current = null;
             setFocusedId(null);
             const active = document.activeElement;
             if (!active || active === document.body || containerRef.current?.contains(active)) containerRef.current?.focus({ preventScroll: true });
@@ -319,28 +545,14 @@ export function useKeyboard(
         }
     }, [containerRef, connect, stopConnect]);
 
-    /** The focus left the canvas: a connect stops. */
-    const onContainerBlur = useCallback((e: React.FocusEvent) => {
-        if (connect && !containerRef.current?.contains(e.relatedTarget as Node | null)) stopConnect('Connecting stopped.');
-    }, [connect, containerRef, stopConnect]);
-
     /** The node in the tab order: the last focused one that is still there, else the first in reading order. */
-    const tabStop = useCallback((nodes: KGraphNode[], direction?: LayoutDirection) => {
-        if (activeId && nodes.some((n) => n.id === activeId && !n.hidden)) return activeId;
-        return firstInOrder(nodes, direction);
+    const tabStop = useCallback((order: KGraphNode[]) => {
+        if (activeId && order.some((n) => n.id === activeId)) return activeId;
+        return order[0]?.id ?? null;
     }, [activeId]);
 
     return useMemo(() => ({
-        onKeyDown, onNodeFocus, onNodeBlur, onPointerDown, afterGraphChange, onContainerBlur, tabStop,
+        onKeyDown, onNodeFocus, onNodeBlur, onFocusIn, onFocusOut, onPointerDown, afterGraphChange, tabStop,
         focusedId, connect, announcement,
-    }), [onKeyDown, onNodeFocus, onNodeBlur, onPointerDown, afterGraphChange, onContainerBlur, tabStop, focusedId, connect, announcement]);
-}
-
-/** The wrapper of a node inside a canvas (no selector string: ids are free-form). */
-export function elementOf(container: HTMLElement | null, id: string): HTMLElement | null {
-    if (!container) return null;
-    for (const el of container.querySelectorAll<HTMLElement>('[data-kgraph-node]')) {
-        if (el.getAttribute('data-kgraph-node') === id) return el;
-    }
-    return null;
+    }), [onKeyDown, onNodeFocus, onNodeBlur, onFocusIn, onFocusOut, onPointerDown, afterGraphChange, tabStop, focusedId, connect, announcement]);
 }

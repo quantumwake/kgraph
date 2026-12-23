@@ -281,6 +281,8 @@ export interface HandleProps {
     id: string;
     type: HandleType;
     position: HandlePosition;
+    /** The handle's name: its tooltip, and what keyboard-connect messages call it (default: its id). */
+    label?: string;
     style?: React.CSSProperties;
     className?: string;
 }

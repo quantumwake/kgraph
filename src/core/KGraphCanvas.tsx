@@ -14,7 +14,7 @@ import ContextMenu from '../ui/ContextMenu';
 import { defaultMenuItems, type MenuCommands } from '../ui/menuItems';
 import { KGraphProvider, useCanvasInternals, useKGraphContext } from './KGraphProvider';
 import { useIsomorphicLayoutEffect, useLatest } from './hooks';
-import { useKeyboard } from './keyboard';
+import { readingOrder, useKeyboard } from './keyboard';
 import { useSelection } from './selection';
 import {
     type CanvasState, isEditable, isPane, useConnection, useNodeGestures, usePaneGestures, useWaypointDrag,
@@ -137,7 +137,7 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
     const paneGestures = usePaneGestures(latestRef, internals, selection, gestureRef, setViewport);
     const { drag: connection, startConnection } = useConnection(latestRef, internals, gestureRef);
     const onWaypointMouseDown = useWaypointDrag(latestRef, internals, gestureRef);
-    const keyboard = useKeyboard(latestRef, internals, selection, containerRef);
+    const keyboard = useKeyboard(latestRef, internals, selection, containerRef, keyboardNavigation);
     const keyboardRef = useLatest(keyboard);
 
     // The focused node went away: focus goes to the canvas (and nowhere else, ever, on its own).
@@ -309,8 +309,9 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
 
     // ── keyboard (scoped to the focused canvas) ────────────────────────────
     const onKeyDown = useCallback((e: React.KeyboardEvent) => {
-        if (isEditable(e.target)) return;
+        // First: Escape in a control inside a node goes back to the node, also from a text field.
         if (keyboard.onKeyDown(e)) return;
+        if (isEditable(e.target)) return;
         if (!latestRef.current.keyboardShortcuts) return;
         if (e.key === 'Delete' || e.key === 'Backspace') {
             e.preventDefault();
@@ -349,14 +350,18 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
 
     // ── keyboard navigation state for the render ───────────────────────────
     const navOn = keyboardNavigation;
-    const tabStop = navOn ? keyboard.tabStop(nodes, layoutOptions?.direction) : null;
+    const direction = layoutOptions?.direction;
+    const order = useMemo(() => (navOn ? readingOrder(nodes, direction) : []), [navOn, nodes, direction]);
+    const rowIndex = useMemo(() => new Map(order.map((n, i) => [n.id, i + 1])), [order]);
+    const tabStop = navOn ? keyboard.tabStop(order) : null;
     const keyConnect = navOn ? keyboard.connect : null;
     const nav = useMemo(() => (navOn ? {
         tabStop,
+        rowIndex,
         focused: keyboard.focusedId,
         target: keyConnect?.target ?? null,
         targetValid: !keyConnect?.refusal,
-    } : undefined), [navOn, tabStop, keyboard.focusedId, keyConnect]);
+    } : undefined), [navOn, tabStop, rowIndex, keyboard.focusedId, keyConnect]);
 
     return (
         <div
@@ -380,7 +385,8 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
             onClick={paneGestures.onClick}
             onContextMenu={onContextMenu}
             onKeyDown={onKeyDown}
-            onBlur={navOn ? keyboard.onContainerBlur : undefined}
+            onFocus={navOn ? keyboard.onFocusIn : undefined}
+            onBlur={navOn ? keyboard.onFocusOut : undefined}
             onDragOver={handleDragOver}
             onDrop={handleDrop}
         >
@@ -439,6 +445,7 @@ const InnerCanvas: React.FC<KGraphCanvasProps> = ({
                     role={navOn ? 'grid' : undefined}
                     aria-label={navOn ? `${ariaLabel}: nodes` : undefined}
                     aria-multiselectable={navOn && elementsSelectable ? true : undefined}
+                    aria-rowcount={navOn ? order.length : undefined}
                 >
                     <InteractionContext.Provider value={interaction}>
                         <NodeRenderer nodes={nodes} nodeTypes={nodeTypes} draggable={nodesDraggable} events={nodeEvents} nav={nav} />
