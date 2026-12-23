@@ -104,6 +104,7 @@ That gives you pan, zoom, drag (of the whole selection), snap-to-grid, selection
 - **Custom nodes & edges**, **theming**, **minimap**, **dot grid**, **drag & drop**, **multi-select**, **snap-to-grid**
 - **Nested nodes & animated layout** — `parentId` groups, pluggable `LayoutFunction`s, eased `organize({ animate })`
 - **Undo & redo** — `useGraphHistory` / `createGraphHistory` record the change stream: a drag is one entry, a delete with its edges is one entry
+- **Keyboard** — focusable nodes (one Tab stop, arrows in reading order), select with Enter / Space, move with Shift + arrows, connect with C, a live region that says what happens and why a connection is refused; axe-checked examples
 - **Node palette** — `NodePalette` and a typed, checked drag payload (`NODE_DRAG_TYPE`, `useNodeDrop`); keyboard users add a node with Enter
 - **Alethic nodes** — opt-in `@quantumwake/kgraph/ism`: editable cards for the Alethic v5 kinds and a lossless mapping to and from the engine API's graph
 - **Fully typed** — TypeScript declarations for ESM and CJS
@@ -322,7 +323,7 @@ Editable cards for the Alethic v5 graph: a state and the six processor kinds (`l
 ```tsx
 import {
   AlethicNodeProvider, alethicNodeTypes, alethicPaletteItems, alethicToKGraph, kgraphToAlethic,
-  checkAlethicConnection, connectionToAlethicEdge, createAlethicNode, renameAlethicNode, ALETHIC_TRANSIENT_DATA_KEYS,
+  checkAlethicConnection, describeAlethicConnection, connectionToAlethicEdge, createAlethicNode, renameAlethicNode, ALETHIC_TRANSIENT_DATA_KEYS,
 } from '@quantumwake/kgraph/ism';
 
 const start = alethicToKGraph(draft.graph, draft.layout);      // { nodes, edges, prompts }
@@ -335,6 +336,7 @@ const h = useGraphHistory(start, { transientDataKeys: ALETHIC_TRANSIENT_DATA_KEY
   <KGraphCanvas nodes={h.nodes} edges={h.edges} nodeTypes={alethicNodeTypes}
     onNodesChange={h.onNodesChange} onEdgesChange={h.onEdgesChange}
     isValidConnection={(c) => !checkAlethicConnection(c, h.nodes, h.edges)}
+    connectionRefusalReason={(c) => describeAlethicConnection(c, h.nodes, h.edges)}
     onConnect={(c) => { const e = connectionToAlethicEdge(c, uuidv7(), h.nodes, h.edges); if (e) h.onEdgesChange([{ type: 'add', item: e }]); }} />
 </AlethicNodeProvider>
 
@@ -345,6 +347,8 @@ const { graph, layout, problems } = kgraphToAlethic(h.nodes, h.edges, start.prom
 - **Names.** Pencil button or double-click, Enter keeps, Escape drops, leaving the field keeps a valid name. `checkAlethicName` refuses what the API refuses (`field_missing`, `text_too_long`, `name_invalid`); `checkName` adds your own (uniqueness — `alethicNameKey` gives the engine's key for equal names: NFC, simple lower case per code point, without the characters that show nothing; "İstanbul" equals "istanbul"). After Enter or Escape the focus goes back to the pencil; after a blur it stays where the user put it. Without `onRename` the names are read only.
 - **Connections.** `checkAlethicConnection` refuses, with the API's codes: `route_not_permitted` (state → state, processor → processor, into a file source, out of a table sink, to itself), `route_duplicate`, `join_inputs_too_many`, `graph_cycle`, `list_too_long` (5,000 routes), `node_unknown`. `checkAlethicAdd` refuses a 1,001st state or processor.
 - **Status.** `data.status` (`idle`, `queued`, `running`, `succeeded`, `failed`, `stopped`, `disabled`, `invalid`) and `data.statusLabel`; a processor with `enabled: false` shows `disabled`. Set them with `setUnrecorded` so undo does not touch them.
+- **Unknown kind.** A processor whose kind this version does not know (from a newer engine) gets a read-only card with its kind name and "Unknown kind", and both ports, so its routes still draw.
+- **Keyboard connect.** Pass `connectionRefusalReason={(c) => describeAlethicConnection(c, h.nodes, h.edges)}` so a keyboard user hears why a route is refused; `alethicConnectionMessage(code)` gives the sentence for one code.
 - **Palette.** `alethicPaletteItems()` gives the seven items for `NodePalette`; a drop's `payload.data.kind` goes to `createAlethicNode(kind, { id, name, position })`. IDs are the host's to make (UUID version 7).
 
 ## Custom nodes
@@ -440,6 +444,7 @@ The full context: everything above plus `viewport`, `containerRef`, `getHandlePo
 | `onNodesChange` / `onEdgesChange` | `(changes) => void` | — | Change callbacks (see below) |
 | `onConnect` | `(connection) => void` | — | A connection was drawn |
 | `isValidConnection` | `(connection) => boolean` | — | Veto a connection |
+| `connectionRefusalReason` | `(connection) => string \| null` | — | Why `isValidConnection` refused, read out to a keyboard user |
 | `onNodeClick` / `onEdgeClick` / `onPaneClick` | `(event, item?) => void` | — | Clicks (not fired after a drag) |
 | `onNodeContextMenu` / `onEdgeContextMenu` / `onPaneContextMenu` | `(event, item?) => void` | — | Right-clicks; `preventDefault()` to own the menu |
 | `onNodeMouseEnter` / `onNodeMouseLeave` / `onEdgeMouseEnter` / `onEdgeMouseLeave` | `(event, item) => void` | — | Hover, for focus and tooltips |
@@ -454,6 +459,8 @@ The full context: everything above plus `viewport`, `containerRef`, `getHandlePo
 | `panOnDrag` / `zoomOnScroll` | `boolean` | `true` | Viewport gestures |
 | `nodesDraggable` / `nodesConnectable` / `elementsSelectable` | `boolean` | `true` | Interaction switches |
 | `keyboardShortcuts` | `boolean` | `true` | ⌫/Delete, Mod+A, Escape |
+| `keyboardNavigation` | `boolean` | `true` | Focusable nodes, keyboard select / move / connect (see [Keyboard](#keyboard)) |
+| `ariaLabel` / `nodeLabel` | `string` / `(node) => string` | `'Graph'` / — | The graph's accessible name; a node's name in keyboard messages (else `node.ariaLabel`, `data.label`, its content) |
 | `fitView` | `boolean \| FitViewOptions` | `false` | Frame the graph once its nodes are measured |
 | `showMiniMap` / `showBackground` / `backgroundGap` | `boolean` / `boolean` / `number` | `true` / `true` / `32` | Overlays |
 | `minZoom` / `maxZoom` | `number` | `0.1` / `4` | Zoom limits |
@@ -493,6 +500,27 @@ Deleting a node also removes the edges attached to it.
 | Mod+A · Escape | Select all · clear the selection |
 
 Keys go to the canvas that was last clicked, so two canvases on one page don't interfere, and typing in a field inside a node is never intercepted.
+
+### Keyboard
+
+Everything the pointer does to nodes, the keyboard does too (WCAG 2.1.1). The nodes are rows of a `grid`, each with `aria-selected`; the canvas has one Tab stop, the last focused node (at first, the first node in reading order).
+
+| Key (on a focused node) | Does |
+|---|---|
+| Tab / Shift+Tab | Into the graph (to its tab stop) / out of it |
+| → ↓ · ← ↑ | Next · previous node in reading order: top to bottom, then left to right (left to right, then top to bottom when `layoutOptions.direction` is `LR` / `RL`). No wrap |
+| Home · End | First · last node |
+| Enter / Space | Select the node (with Shift, ⌘ or Ctrl: toggle it in the selection) |
+| Shift + arrow | Move the node (and its children) by one `snapGrid` step: one `position` change with `dragging: false`, so one undo entry per press |
+| C | Start a connection from the node (needs `onConnect` and `nodesConnectable`) |
+| — then → ↓ ← ↑ Home End | Choose the target node; a refused target has a dashed red ring, an allowed one a dashed accent ring |
+| — then Enter | Connect: `onConnect` gets `{ source, sourceHandle, target, targetHandle }`, as from a pointer (the source's output and the target's input nearest each other) |
+| — then Escape | Stop connecting (leaving the canvas also stops it) |
+| ⌫ / Delete, Mod+A, Escape | As above |
+
+- A polite live region (`role="status"`) says what happens: "Connecting from rows…", "Target step. Press Enter to connect.", "Target files. Cannot connect: …", "Connected rows to step.". A target that `isValidConnection` refuses is refused, with the reason from `connectionRefusalReason` (for Alethic graphs, `describeAlethicConnection`), else a general one. A target with no input, or a source with no output, is refused with that reason.
+- The focus ring is drawn on the node's wrapper. The focus never moves by itself when the graph changes, except when the focused node is removed: then it goes to the canvas, and the tab stop to the first node.
+- `keyboardNavigation={false}` gives back the 0.6.0 DOM: no roles, nodes not focusable, the canvas in the tab order.
 
 ## Examples
 
@@ -540,6 +568,7 @@ Short, exact rules for generating kgraph code:
 - **Imperative API** (`organize`, `fitView`, `moveNodes`, `setViewport`, …) comes from `useKGraph()`, which only works in components rendered **inside** `<KGraphCanvas>` (pass them as children).
 - **Layout without a canvas:** `layoutGraph(nodes.map(n => ({ id, width, height })), edges, { direction })` is pure and returns `{ positions, waypoints, width, height }`.
 - **Undo / redo:** use `useGraphHistory({ nodes, edges })` instead of your own `useState`, and pass its `nodes`, `edges`, `onNodesChange`, `onEdgesChange` to the canvas. Put `onKeyDown` on a wrapper element for the shortcuts.
+- **Keyboard:** leave `keyboardNavigation` on. Give nodes a name (`data.label`, `node.ariaLabel` or `nodeLabel`) and, with `isValidConnection`, a `connectionRefusalReason`. Don't put `tabIndex` on node roots; the canvas manages it.
 - **Palette drops:** `NodePalette` + `useNodeDrop({ onDropNode })` → `onDrop` / `onDragOver` on the canvas. Never `JSON.parse` the drop yourself; `readNodeDrag` checks it.
 - **Types to reach for:** `KGraphNode`, `KGraphEdge`, `NodeChange`, `EdgeChange`, `NodeComponentProps`, `EdgeComponentProps`, `OrganizeOptions`, `LayoutFunction`, `KGraphTheme`, `GraphHistory`, `PaletteItem`, `NodeDragPayload`.
 - The full public surface is [`src/index.ts`](./src/index.ts); every type is documented in [`src/types.ts`](./src/types.ts).

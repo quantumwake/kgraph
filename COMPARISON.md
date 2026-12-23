@@ -51,7 +51,7 @@ The most popular React graph library. KGraph provides a similar API with a radic
 | | Snap to grid | Yes | Yes |
 | | Box selection | Yes | — |
 | | Multi-select | Yes | Yes |
-| | Keyboard a11y | Full | Delete, select all, escape, menu |
+| | Keyboard a11y | Full | Delete, select all, escape, menu; focusable nodes (roving tabindex), select, Shift+arrow move, C-connect with a live region |
 | | Drag & drop | Yes | Yes, with `NodePalette` and a checked payload |
 | | Undo / redo | — (build it yourself) | Built-in (`useGraphHistory`) |
 | **Viewport** | Fit view | Yes | Yes |
@@ -69,7 +69,7 @@ The most popular React graph library. KGraph provides a similar API with a radic
 | | Exported types | 60+ | ~40 |
 | **Performance** | Virtualization | Yes | — |
 
-**Choose ReactFlow when:** you need the full feature set — sub-flows, box selection, full keyboard accessibility, edge reconnection, CSS theming, or the broader ecosystem.
+**Choose ReactFlow when:** you need the full feature set — sub-flows, box selection, edge reconnection, CSS theming, or the broader ecosystem.
 
 **Choose KGraph when:** you want a zero-dep canvas that's fast to adopt, trivial to understand, and tiny to ship. You're building custom node-based UIs where you control all the styling.
 
