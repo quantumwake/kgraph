@@ -15,6 +15,7 @@ export {
     checkAlethicName, alethicNameKey, renameAlethicNode,
     alethicToKGraph, kgraphToAlethic, routeToEdge,
     createAlethicNode, checkAlethicAdd, checkAlethicConnection, connectionToAlethicEdge,
+    alethicConnectionMessage, describeAlethicConnection,
 } from './alethic/model';
 export type {
     AlethicProcessorKind, AlethicNodeKind, AlethicState, AlethicProcessor, AlethicRoute, AlethicPrompt,

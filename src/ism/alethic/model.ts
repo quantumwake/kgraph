@@ -463,6 +463,29 @@ export function checkAlethicConnection(connection: KGraphConnection, nodes: KGra
     return null;
 }
 
+const CONNECTION_MESSAGES: Record<AlethicConnectionProblem, string> = {
+    node_unknown: 'One end is not a state or a processor.',
+    route_not_permitted: 'A route joins one state and one processor, never goes into a file source and never comes out of a table sink.',
+    route_duplicate: 'This state and processor already have a route in this direction.',
+    join_inputs_too_many: 'A join has at most two inputs.',
+    graph_cycle: 'This route would make a cycle.',
+    list_too_long: `A graph has at most ${ALETHIC_LIMITS.routes} routes.`,
+};
+
+/** A sentence for a refused connection, for a person. */
+export function alethicConnectionMessage(problem: AlethicConnectionProblem): string {
+    return CONNECTION_MESSAGES[problem];
+}
+
+/**
+ * Why a connection is refused, in words, or null when it is allowed — for
+ * `KGraphCanvas` `connectionRefusalReason`, so a keyboard user hears why.
+ */
+export function describeAlethicConnection(connection: KGraphConnection, nodes: KGraphNode[], edges: KGraphEdge[]): string | null {
+    const problem = checkAlethicConnection(connection, nodes, edges);
+    return problem ? alethicConnectionMessage(problem) : null;
+}
+
 /**
  * The edge for an allowed connection, with its route in `data`. `id` is the
  * route's new ID (a UUID version 7). Null when the connection is refused.

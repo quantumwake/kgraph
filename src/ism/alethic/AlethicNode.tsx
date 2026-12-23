@@ -150,6 +150,43 @@ function NameEditor({ initial, label, onDone, check }: {
 }
 
 /**
+ * The card of a node whose kind this library does not know (a newer engine,
+ * or broken data): its kind name and "Unknown kind", with both ports so its
+ * routes still draw. It is read only.
+ */
+function UnknownKindNode({ id, data, type, selected }: NodeComponentProps) {
+    const theme = useKGraphTheme();
+    const object = (data?.processor ?? data?.state ?? {}) as { name?: unknown; kind?: unknown };
+    const kindName = typeof object.kind === 'string' && object.kind ? object.kind : type;
+    const name = typeof object.name === 'string' && object.name ? object.name : id;
+    const warning = theme.warning ?? defaultTheme.warning!;
+    return (
+        <div
+            role="group"
+            aria-label={`${kindName} ${name}, unknown kind`}
+            className="kgraph-alethic-node"
+            data-kind="unknown"
+            style={{
+                position: 'relative', boxSizing: 'border-box', width: ALETHIC_NODE_WIDTH, borderRadius: 8, padding: '8px 12px',
+                background: theme.nodeBackground, color: theme.nodeText, fontFamily: theme.fontFamily,
+                border: `1.5px dashed ${selected ? theme.accentStrong : warning}`,
+            }}
+        >
+            <Handle id={ALETHIC_PORT_IN} type="target" position="left" />
+            <Handle id={ALETHIC_PORT_OUT} type="source" position="right" />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}>
+                <span style={{ fontWeight: 600, letterSpacing: '0.03em', color: theme.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{kindName}</span>
+                <span className="kgraph-alethic-status" style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4, color: theme.textMuted }}>
+                    <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: warning, flexShrink: 0 }} />
+                    <span>Unknown kind</span>
+                </span>
+            </div>
+            <div title={name} style={{ marginTop: 4, fontSize: 14, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</div>
+        </div>
+    );
+}
+
+/**
  * AlethicNode — an editable card for a state or a processor of the Alethic
  * v5 graph (`node.data.state` / `node.data.processor`, see `alethicToKGraph`).
  * Colours come from the canvas theme. It has the ports its kind allows (`in`
@@ -163,7 +200,7 @@ export function AlethicNode({ id, data, selected, type }: NodeComponentProps) {
     const [editing, setEditing] = useState(false);
     const editButton = useRef<HTMLButtonElement>(null);
     const kind = alethicNodeKind({ type, data });
-    if (!kind) return null;
+    if (!kind) return <UnknownKindNode id={id} data={data} type={type} selected={selected} />;
 
     const info = ALETHIC_KINDS[kind];
     const Icon = ALETHIC_KIND_ICONS[kind];

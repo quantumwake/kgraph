@@ -70,9 +70,23 @@ describe('AlethicNode', () => {
         expect(screen.getByRole('group').getAttribute('data-status')).toBe('idle');
     });
 
-    it('draws nothing for data that is not an Alethic node', () => {
-        const { container } = render(<AlethicNode id="x" type="processor" data={{ processor: { id: 'x', name: 'x', kind: 'nope', settings: {} } }} selected={false} />);
-        expect(container.innerHTML).toBe('');
+    it('draws a read-only fallback card for a kind it does not know', () => {
+        const { container } = render(
+            <AlethicNodeProvider value={{ onRename: vi.fn() }}>
+                <AlethicNode id="x" type="processor" data={{ processor: { id: 'x', name: 'later', kind: 'vector_search', settings: {} } }} selected={false} />
+            </AlethicNodeProvider>,
+        );
+        const card = screen.getByRole('group', { name: 'vector_search later, unknown kind' });
+        expect(card.textContent).toContain('vector_search');
+        expect(card.textContent).toContain('Unknown kind');
+        expect(card.textContent).toContain('later');
+        expect(ports(container)).toEqual(['in:target:left', 'out:source:right']);
+        expect(screen.queryByRole('button')).toBeNull();
+    });
+
+    it('falls back to the node type and id when there is no API object', () => {
+        render(<AlethicNode id="n1" type="processor" data={{}} selected={false} />);
+        expect(screen.getByRole('group', { name: 'processor n1, unknown kind' })).toBeTruthy();
     });
 
     it('has no rename control without onRename, or when read only', () => {
